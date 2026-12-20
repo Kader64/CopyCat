@@ -14,7 +14,7 @@ limits:
 characters:
   dir: characters                  # one folder per character (see README)
   default: copycat                 # active character on the very first start (falls back to another one if it cannot load)
-  filler_after_ms: 1500            # short "thinking" sound if the reply has not started by then (0 = off)
+  filler_after_ms: 0            # short "thinking" sound if the reply has not started by then (0 = off)
   filler_volume: 0.8
 
 commands:
@@ -25,8 +25,8 @@ commands:
   prompt_max_members: 25           # members listed to the LLM as possible targets
   prompt_max_channels: 25          # channels listed to the LLM
   # Limits against spam. They bind the bot only: people cannot trigger actions, they can only ask.
-  max_actions_per_reply: 10         # action tags in ONE reply; the rest is dropped (and remembered as not done)
-  max_created_channels: 3         # channels the bot may have created per server at a time
+  max_actions_per_reply: 30         # action tags in ONE reply; the rest is dropped (and remembered as not done)
+  max_created_channels: 10         # channels the bot may have created per server at a time
   max_clear_messages: 50           # messages it may delete from a channel it created, at once (max 100)
   history_max_messages: 20         # messages it may read from a channel at once (max 100)
   history_reads_per_reply: 2       # channel readings in ONE reply (each one costs one more LLM call)

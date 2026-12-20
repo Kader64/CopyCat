@@ -15,8 +15,6 @@ data/*
 data/tts_profiles/*
 !data/tts_profiles/.gitkeep
 
-# characters: texts are committed, voices and images are yours (rights!)
-characters/*/*.wav
-characters/*/*.mp3
-characters/*/*.flac
-characters/*/*.ogg
+# characters: ignore everything except copycat (including its audio files)
+characters/*
+!characters/copycat/

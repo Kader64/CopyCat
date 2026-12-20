@@ -162,15 +162,16 @@ class NIMClient:
         """The whole answer as one string (for short background jobs, not for the voice path)."""
         return "".join([delta async for delta in self.stream(messages)])
 
-    async def _stream_once(self, model: str, messages: list[ChatMessage]) -> AsyncIterator[str]:
+    async def _stream_once(self, model: str, messages: list[ChatMessage], *, max_tokens: int | None = None) -> AsyncIterator[str]:
         payload = {
             "model": model,
             "messages": [m.to_openai() for m in messages],
-            "max_tokens": self.cfg.max_tokens,
+            "max_tokens": max_tokens or self.cfg.max_tokens,
             "temperature": self.cfg.temperature,
             "top_p": self.cfg.top_p,
             "stream": True,
-        }
+            "chat_template_kwargs": {"enable_thinking": False},
+     }
         first = True
         try:
             async with self._client.stream("POST", "/chat/completions", json=payload) as resp:
