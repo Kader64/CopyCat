@@ -92,6 +92,8 @@ class ClearMemoryHandler(CommandHandler):
 
     async def run(self, call: HandlerCall) -> Outcome:
         bot = _bot(call)
+        if bot.characters.active is None:
+            return Outcome.failed("No character is loaded yet.")
         await bot.memory.clear(bot.characters.active.id)
         return Outcome.ok(say(call, "cleared"))
 
@@ -144,14 +146,15 @@ class StatsHandler(CommandHandler):
         from copycat.voice import dave
 
         bot = _bot(call)
-        char = bot.characters.active
+        char = bot.characters.active  # None while the characters are still loading
         sessions = list(bot.voice_manager.sessions.values())
         limit = bot.settings.limits.max_voice_sessions
-        embed = discord.Embed(title=f"{char.name} · stats", color=discord.Color.dark_magenta())
-        embed.add_field(name="Character", value=char.name)
+        name = char.name if char else "CopyCat"
+        embed = discord.Embed(title=f"{name} · stats", color=discord.Color.dark_magenta())
+        embed.add_field(name="Character", value=char.name if char else "loading...")
         embed.add_field(name="Voice sessions", value=f"{len(sessions)}/{'∞' if limit < 0 else limit}")
         embed.add_field(name="Servers", value=str(len(bot.guilds)))
-        embed.add_field(name="Memory turns", value=str(len(bot.active_memory())))
+        embed.add_field(name="Memory turns", value=str(len(bot.active_memory())) if char else "-")
         embed.add_field(name="Uptime", value=f"{int(time.time() - bot.started_at) // 60} min")
         embed.add_field(name="TTS", value=bot.settings.tts.backend)
         embed.add_field(name="LLM", value=bot.llm.current_model, inline=False)

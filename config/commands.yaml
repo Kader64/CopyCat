@@ -78,7 +78,7 @@ actions:
       speaker_channel_check: true   # false = anyone can make the bot post in ANY channel it can see
       max_length: 1800
     permissions: []
-    cooldown_s: 10
+    #cooldown_s: 10
     description: "Post a text message in a text channel, written by you. Pick the channel from the list when nobody names one; if none fits, say so aloud instead. No square brackets inside the text."
     examples: ['"Alright, I will write it down for you. [MESSAGE #general | Once upon a time...]"']
   dm:
@@ -87,7 +87,6 @@ actions:
       template: "{text}"            # may also use {sender} (who asked) and {bot} (your name)
       max_length: 500
     permissions: []
-    cooldown_s: 30
     description: "Send a private message to a person. No square brackets inside the text."
     examples: ['"I will tell him myself. [DM John | Your turn to pick the game.]"']
   join:

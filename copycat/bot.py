@@ -4,6 +4,7 @@ characters in ``characters/`` (see ``copycat.characters``). One instance = one a
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import time
 
@@ -98,16 +99,34 @@ class CopyCat(commands.Bot):
         for session in self.voice_manager.sessions.values():
             session.apply_character(char)
 
-    async def _apply_avatar(self, char: Character) -> None:
-        """Discord limits avatar changes, so it is only changed when the image really differs."""
-        if char.avatar is None or char.avatar_hash == self.characters.applied_avatar_hash:
+    async def apply_identity(self, char: Character, *, force: bool = False) -> None:
+        """Server nickname and "About me" on every server. Unlike the global username (and avatar),
+        the server profile has no hourly limit, so it is changed on every switch."""
+        for guild in self.guilds:
+            await self._apply_identity_to(guild, char, force)
+
+    async def _apply_identity_to(self, guild: discord.Guild, char: Character, force: bool = False) -> None:
+        me = guild.me
+        digest = hashlib.sha1(f"{char.name}|{char.spec.description}".encode()).hexdigest()[:12]
+        if me is None or (not force and self.characters.identity_hash(guild.id) == digest and me.nick == char.name):
             return
+        reason = f"CopyCat: now {char.name}"
         try:
-            await self.user.edit(avatar=char.avatar)
-            self.characters.remember_avatar(char.avatar_hash)
-            log.info("Avatar changed to the one of %s", char.name)
+            try:
+                await me.edit(nick=char.name, bio=char.spec.description, reason=reason)
+            except discord.Forbidden:
+                raise
+            except discord.HTTPException as e:
+                log.warning("%s: the server profile text was not accepted (%s); changing only the nickname", guild.name, e.text or e.status)
+                await me.edit(nick=char.name, reason=reason)
         except discord.HTTPException as e:
-            log.warning("Could not change the avatar (Discord limits how often it can change): %s", e)
+            log.warning("%s: could not change the nickname (needs Change Nickname / Administrator): %s", guild.name, e.text or e.status)
+            return
+        self.characters.remember_identity(guild.id, digest)
+
+    async def on_guild_join(self, guild: discord.Guild) -> None:
+        if self.fully_ready.is_set():
+            await self._apply_identity_to(guild, self.characters.active)
 
     async def switch_character(self, char: Character) -> None:
         """``!clone``: busy status, deaf and silent while switching, then the new character takes over everywhere."""
@@ -123,7 +142,7 @@ class CopyCat(commands.Bot):
             try:
                 self.characters.set_active(char)
                 self._apply_character_settings(char)
-                await self._apply_avatar(char)
+                await self.apply_identity(char, force=True)
             finally:
                 self.switching = False
                 for session in sessions:
@@ -147,14 +166,14 @@ class CopyCat(commands.Bot):
             if tts_ok:
                 # The loading pipeline of every character (see characters/builder.py).
                 builder = CharacterBuilder(self.settings.characters, self.settings.tts, self.tts, self.llm,
-                                           self.settings.paths.data_dir / "tts_profiles")
+                                           self.settings.paths.data_dir)
                 await self.characters.load(builder)
                 if self.characters.active is None:
                     await self.change_presence(status=discord.Status.dnd, activity=discord.Game(name="No character"))
                     log.error("No character could be loaded; staying unavailable (see the log above)")
                     return
                 self._apply_character_settings(self.characters.active)
-                await self._apply_avatar(self.characters.active)
+                await self.apply_identity(self.characters.active)
                 self.fully_ready.set()
                 await self._set_presence()
                 log.info("CopyCat is ready as %s", self.characters.active.name)

@@ -35,8 +35,8 @@ services:
     volumes:
       - ./copycat:/app/copycat     # code: edit, then `docker compose restart copycat`
       - ./config:/app/config:ro    # config.yaml, commands.yaml, people.yaml
-      - ./characters:/app/characters   # one folder per character (generated/ is written by the bot)
-      - ./data:/app/data           # memory, state.json, TTS profiles
+      - ./characters:/app/characters:ro   # one folder per character: only files you write
+      - ./data:/app/data           # everything the bot writes: memory, state, character cache, TTS profiles
       - models:/models
     deploy:
       resources:

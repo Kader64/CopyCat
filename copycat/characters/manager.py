@@ -31,9 +31,9 @@ class CharacterManager:
         if self.active is None:
             log.error("No usable character: the bot cannot talk")
             return
-        if saved != self.active.id:
-            self._write_state(character=self.active.id)
-        log.info("Active character: %s", self.active.name)
+        # A fallback is not remembered: once the preferred character loads, it becomes active again by itself.
+        log.info("Active character: %s%s", self.active.name,
+                 "" if self.active.id in (saved, self.cfg.default) else " (fallback: the preferred one is unavailable)")
 
     def find(self, query: str) -> Character | None:
         q = query.strip().strip('"“”\'').strip().lower()
@@ -45,12 +45,13 @@ class CharacterManager:
         self.active = char
         self._write_state(character=char.id)
 
-    @property
-    def applied_avatar_hash(self) -> str:
-        return str(self._read_state().get("avatar_hash", ""))
+    def identity_hash(self, guild_id: int) -> str:
+        return str((self._read_state().get("identity") or {}).get(str(guild_id), ""))
 
-    def remember_avatar(self, digest: str) -> None:
-        self._write_state(avatar_hash=digest)
+    def remember_identity(self, guild_id: int, digest: str) -> None:
+        identity = dict(self._read_state().get("identity") or {})
+        identity[str(guild_id)] = digest
+        self._write_state(identity=identity)
 
     # ------------------------------------------------------------------ state file
 

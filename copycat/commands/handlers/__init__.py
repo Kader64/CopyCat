@@ -16,6 +16,7 @@ from typing import Any, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from copycat.characters.replies import REPLY_KEYS
 from copycat.commands.models import CommandContext, Outcome
 from copycat.commands.resolver import Scope
 
@@ -36,8 +37,17 @@ class HandlerCall:
 
 
 def say(call: HandlerCall, key: str, **fmt: object) -> str:
-    """A chat line of the active character (see ``characters/replies.py``)."""
-    return call.ctx.bot.characters.active.reply(key, **fmt)  # type: ignore[attr-defined]
+    """A chat line of the active character (see ``characters/replies.py``).
+
+    While the characters are still loading (or none could be loaded) there is no active character yet:
+    the neutral default line is used then."""
+    active = call.ctx.bot.characters.active  # type: ignore[attr-defined]
+    if active is not None:
+        return active.reply(key, **fmt)
+    try:
+        return REPLY_KEYS[key].default.format(**fmt)
+    except (KeyError, IndexError, ValueError):
+        return REPLY_KEYS[key].default
 
 
 class HandlerParams(BaseModel):

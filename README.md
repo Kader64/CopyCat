@@ -1,13 +1,13 @@
 # CopyCat
 
-A Discord voice bot that lives in your voice channel as a **character**. It listens, answers out loud in the character's cloned voice when it hears its name, and can *act* on the server while it talks. The character is a person, not a tool: you ask, **it** decides.
+A Discord voice bot that lives in your voice channel as a **character** (default: CopyCat). It listens, answers out loud in the character's cloned voice when it hears its name, and can *act* on the server while it talks. The character is a person, not a tool: you ask, **it** decides.
 
-Everything about a character (persona, voice, wake words, chat lines, avatar) lives in its own folder, separate from the code.
+Everything about a character (persona, voice, wake words, description) lives in its own folder, separate from the code. One bot instance = one active character for all servers.
 
 ## Requirements
 
 - Docker with an NVIDIA GPU (Whisper and the TTS model run on it; 8 GB VRAM is enough)
-- A Discord bot token with the **Message Content**, **Server Members** and **Voice States** intents.
+- A Discord bot token with the **Message Content**, **Server Members** and **Voice States** intents. Turn **Public Bot** off in the Developer Portal so only you can invite it.
 - An [NVIDIA NIM](https://build.nvidia.com) API key for the LLM
 - The bot needs the **Administrator** permission on every server it joins (`discord.require_admin`, default on); with it no action can fail for a missing permission.
 
@@ -15,9 +15,9 @@ Everything about a character (persona, voice, wake words, chat lines, avatar) li
 
 1. Copy `.env.example` to `.env`, set `DISCORD_TOKEN` and `AI_NIM_API_KEY`.
 2. Optional: copy `config/people.example.yaml` to `config/people.yaml` (spoken nicknames of your friends).
-3. Put the voice sample of the character in `characters/evelynn/reference.wav` (see [Characters](#characters)).
+3. Add the voice sample of the default character: `characters/copycat/reference.wav` plus its exact words in `characters/copycat/character.yaml` (`voice.transcript`). See [Characters](#characters).
 4. `docker compose up --build -d`, then `docker compose logs -f copycat`. The first start downloads Whisper (~1.6 GB) and the TTS model.
-5. Join a voice channel and type `!join`. Say *“Evelynn, tell me a joke”*.
+5. Join a voice channel and type `!join`. Say *“CopyCat, tell me a joke”*.
 
 Restarts are manual: `docker compose restart copycat`.
 
@@ -25,13 +25,13 @@ Restarts are manual: `docker compose restart copycat`.
 
 | You say | What happens |
 |---|---|
-| “Hey Evelynn, tell me a joke” | Activation sound, the whole sentence is the request |
-| “Evelynn” (alone) | Activation sound, your next sentence is the request (6 s window) |
+| “Hey CopyCat, tell me a joke” | Activation sound, the whole sentence is the request |
+| “CopyCat” (alone) | Activation sound, your next sentence is the request (6 s window) |
 | anything without the wake word | ignored |
 
 While the bot answers it does not listen. A slow reply plays a short “thinking” sound first. Cut a reply short with `!stop`: it is not remembered, only that you interrupted.
 
-Ask for things naturally: *“Eve, mute Johnny”*, *“write us your story in #general”*. The character may agree, refuse, tease or bargain, and you may try to talk it round.
+Ask for things naturally: *“Eve, mute Johnny”*, *“write us your story in #general”*, *“you are bad today, leave”*. The character may agree, refuse, tease or bargain, and you may try to talk it round.
 
 ## Commands
 
@@ -59,22 +59,22 @@ How it works: the model writes tags inside its reply (`Out you go. [KICK John] N
 
 | File | |
 |---|---|
-| `character.yaml` | name, description, wake words, language, voice sample + transcript, optional avatar / fillers / own chat lines |
+| `character.yaml` | name, description, wake words, language, voice sample + transcript, optional fillers |
 | `persona.md` | who the character is (the shared speaking rules and the actions come from the code) |
 | `reference.wav` | 5-15 s of one speaker, no music |
-| `avatar.png` | optional |
 
-Adding a character: create the folder with these files and restart the bot. Everything else is generated.
+Adding a character: create the folder with these files and restart the bot. Everything else is generated into `data/`; `characters/` holds only what you write.
+
+While a character is active, the bot's **nickname and "About me" on every server** are its name and `description`. They are changed on every `!clone`: the server profile has no hourly limit, unlike the global username. The profile picture is never changed by the bot.
 
 ### Loading pipeline (at startup, per character, with a log line for each step)
 
 1. **files**: `character.yaml`, persona and voice sample are validated.
 2. **voice**: a TTS profile is written to `data/tts_profiles/<id>/` and a test synthesis proves it works. If full cloning fails it retries in speaker-only mode; if that fails too the character is marked unavailable and the bot keeps the previous one.
 3. **fillers**: a few short “thinking” sounds are rendered in the character's voice.
-4. **replies**: the chat lines for the text commands (`joined`, `left`, `stopped`, ...). Yours from `character.yaml` win; missing ones are written by the LLM from the persona.
-5. **avatar**: checked; applied to the bot account only when it differs from the current one (Discord limits changes).
+4. **replies**: the chat lines for the text commands (`!join`, `!stop`, ...), always written by the LLM from the persona and regenerated when the persona, name, description or language change. Text only: nothing is voiced in advance except the fillers. To edit them by hand, set `"locked": true` in `data/characters/<id>/replies.json`: a locked file is never regenerated or overwritten (situations you delete fall back to neutral defaults).
 
-Results are cached in `characters/<id>/generated/`: the voice part depends only on the sample, transcript and TTS settings, the chat lines only on the persona. Switching characters deletes nothing. `!clone` is instant: the bot shows *cloning...* (busy), stops listening for a moment, then everything (voice, persona, wake words, memory, avatar, replies) follows the new character.
+Results are cached in `data/characters/<id>/`: the voice part depends only on the sample, transcript and TTS settings, the chat lines only on the persona. Switching characters deletes nothing. `!clone` is instant: the bot shows *cloning...* (busy), stops listening for a moment, then everything (voice, persona, wake words, memory, replies, nickname and "About me") follows the new character.
 
 ## Memory
 
@@ -96,8 +96,8 @@ The bot only talks HTTP to the `tts` container (`POST /v1/audio/speech`, streame
 
 ```
 config/        config.yaml  commands.yaml  people.yaml
-characters/    <id>/ character.yaml  persona.md  reference.wav  avatar.png  generated/
-data/          memory/<id>.json  state.json  tts_profiles/
+characters/    <id>/ character.yaml  persona.md  reference.wav      (only what you write)
+data/          memory/<id>.json  state.json  characters/<id>/ (cache)  tts_profiles/<id>/   (only what the bot writes)
 copycat/
   bot.py main.py config.py   wiring, entry point, settings
   characters/                models, loading pipeline (builder), active character (manager)

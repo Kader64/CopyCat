@@ -5,11 +5,14 @@
                If a full clone fails, it is retried in the speaker-only mode; if that fails too the
                character is unavailable (and the bot keeps the previous one).
   3. fillers   short "thinking" sounds rendered with the character's voice
-  4. replies   chat lines for the text commands: yours from character.yaml, the rest written by the LLM
-  5. avatar    image checked (applied to the bot account when the character becomes active)
+  4. replies   chat lines for the text commands (!join, !stop, ...), written by the LLM from the persona and
+               regenerated when it changes. Text only: the only thing voiced in advance are the fillers.
+               Set ``"locked": true`` in ``data/characters/<id>/replies.json`` to edit the lines by hand:
+               a locked file is never regenerated or overwritten.
 
-Results are cached in ``characters/<id>/generated/``. The voice cache depends only on the voice sample,
-its transcript and the TTS settings; the replies cache only on the persona. Changing one never redoes
+Everything generated lives in ``data/`` (``characters/`` holds only what you write): ``data/characters/<id>/``
+(cache) and ``data/tts_profiles/<id>/`` (read by the TTS server). The voice cache depends only on the voice
+sample, its transcript and the TTS settings; the replies cache only on the persona. Changing one never redoes
 the other, and switching characters never deletes anything.
 """
 
@@ -37,7 +40,6 @@ from copycat.speech.tts import TTSClient, TTSError
 log = logging.getLogger(__name__)
 
 PROBE_TEXT = "Mm. Testing, one two three."
-_MAX_AVATAR_BYTES = 8 * 1024 * 1024
 
 
 class CharacterError(Exception):
@@ -62,14 +64,11 @@ def _read_json(path: Path) -> dict:
         return {}
 
 
-def _is_image(data: bytes) -> bool:
-    return data[:4] == b"\x89PNG" or data[:2] == b"\xff\xd8" or data[:4] == b"GIF8" or (data[:4] == b"RIFF" and data[8:12] == b"WEBP")
-
-
 class CharacterBuilder:
-    def __init__(self, cfg: CharactersConfig, tts_cfg: TTSConfig, tts: TTSClient, llm: NIMClient, profiles_dir: Path):
+    def __init__(self, cfg: CharactersConfig, tts_cfg: TTSConfig, tts: TTSClient, llm: NIMClient, data_dir: Path):
         self.cfg, self.tts_cfg, self.tts, self.llm = cfg, tts_cfg, tts, llm
-        self.profiles_dir = Path(profiles_dir)
+        self.cache_dir = Path(data_dir) / "characters"
+        self.profiles_dir = Path(data_dir) / "tts_profiles"
 
     async def build_all(self) -> tuple[dict[str, Character], dict[str, str]]:
         """Build every character; one that fails is reported and left out, it never stops the others."""
@@ -93,16 +92,15 @@ class CharacterBuilder:
 
     async def build(self, folder: Path) -> Character:
         cid = folder.name
-        generated = folder / "generated"
+        generated = self.cache_dir / cid
         spec, persona, wake_words, ref = self._step_files(folder)
         voice_id, voice_hash, degraded = await self._step_voice(cid, spec, ref, generated)
         fillers = await self._step_fillers(cid, spec, voice_id, f"{voice_hash}|{int(degraded or spec.voice.speaker_only)}", generated)
         replies = await self._step_replies(cid, spec, persona, generated)
-        avatar, avatar_hash = self._step_avatar(cid, spec, folder)
         _write_atomic(generated / "build.json", json.dumps({"voice_hash": voice_hash, "speaker_only_fallback": degraded}))
-        log.info("[%s] ready: voice %s%s, %d filler(s), %d reply set(s), avatar %s", cid, voice_id,
-                 " (speaker-only)" if degraded else "", len(fillers), len(replies), "yes" if avatar else "no")
-        return Character(cid, spec, folder, persona, voice_id, wake_words, replies, fillers, avatar, avatar_hash, degraded)
+        log.info("[%s] ready: voice %s%s, %d filler(s), %d reply set(s)", cid, voice_id,
+                 " (speaker-only)" if degraded else "", len(fillers), len(replies))
+        return Character(cid, spec, folder, persona, voice_id, wake_words, replies, fillers, degraded)
 
     # ------------------------------------------------------------------ 1. files
 
@@ -136,7 +134,7 @@ class CharacterBuilder:
             if seconds > 30:
                 log.warning("[%s] voice sample is %.0fs long; 5-15 s clones better and runs faster", cid, seconds)
         wake_words = [w.strip().lower() for w in spec.wake_words if w.strip()] or [spec.name.lower()]
-        log.info("[%s] 1/5 files ok (wake words: %s, language: %s)", cid, ", ".join(wake_words), spec.language)
+        log.info("[%s] 1/4 files ok (wake words: %s, language: %s)", cid, ", ".join(wake_words), spec.language)
         return spec, persona, wake_words, ref
 
     # ------------------------------------------------------------------ 2. voice
@@ -187,7 +185,7 @@ class CharacterBuilder:
         if not ok:
             raise CharacterError("the voice cannot be synthesized (see `docker compose logs tts`); check the sample and transcript")
         degraded = speaker_only and not spec.voice.speaker_only
-        log.info("[%s] 2/5 voice profile ready (%s%s)", cid, voice_id, ", speaker-only fallback" if degraded else "")
+        log.info("[%s] 2/4 voice profile ready (%s%s)", cid, voice_id, ", speaker-only fallback" if degraded else "")
         return voice_id, voice_hash, degraded
 
     # ------------------------------------------------------------------ 3. fillers
@@ -222,38 +220,52 @@ class CharacterBuilder:
             for stale in folder.glob("*.wav"):
                 if stale.name not in wanted:
                     stale.unlink()
-        log.info("[%s] 3/5 fillers: %d ready (%d rendered now)", cid, len(clips), rendered)
+        log.info("[%s] 3/4 fillers: %d ready (%d rendered now)", cid, len(clips), rendered)
         return clips
 
     # ------------------------------------------------------------------ 4. replies
 
     async def _step_replies(self, cid: str, spec: CharacterSpec, persona: str, generated: Path) -> dict[str, list[str]]:
-        own: dict[str, list[str]] = {}
-        for key, lines in spec.replies.items():
-            good = [t for t in lines if t.strip() and valid_template(t, REPLY_KEYS[key].placeholders)]
-            if len(good) != len(lines):
-                log.warning("[%s] reply %r: lines without the required placeholders %s were ignored",
-                            cid, key, list(REPLY_KEYS[key].placeholders))
-            if good:
-                own[key] = good
-        missing = [k for k in REPLY_KEYS if k not in own]
-        lines_by_key: dict[str, list[str]] = {}
-        source = "defaults"
-        if missing and self.cfg.generate_replies:
-            digest = _sha(spec.name, spec.description, persona, *missing, *(REPLY_KEYS[k].situation for k in missing))
-            cache = _read_json(generated / "replies.json")
-            if cache.get("hash") == digest and isinstance(cache.get("lines"), dict):
-                lines_by_key, source = cache["lines"], "cache"
+        keys = list(REPLY_KEYS)
+        digest = _sha(spec.name, spec.description, persona, spec.language, *(REPLY_KEYS[k].situation for k in keys))
+        cache = _read_json(generated / "replies.json")
+        if cache.get("locked") is True:
+            lines = self._clean_lines(cid, cache.get("lines"))
+            log.info("[%s] 4/4 chat lines: %d of %d situations from replies.json (locked, not regenerated)", cid, len(lines), len(keys))
+            return lines
+        if cache.get("hash") == digest and isinstance(cache.get("lines"), dict):
+            lines, source = cache["lines"], "cache"
+        else:
+            log.info("[%s] writing chat lines with the LLM...", cid)
+            lines = await self._generate_replies(spec, persona, keys)
+            if lines:
+                _write_atomic(generated / "replies.json", json.dumps({"locked": False, "hash": digest, "lines": lines}, ensure_ascii=False, indent=1))
+                source = "generated"
             else:
-                log.info("[%s] writing chat lines with the LLM...", cid)
-                lines_by_key = await self._generate_replies(spec, persona, missing)
-                if lines_by_key:
-                    _write_atomic(generated / "replies.json", json.dumps({"hash": digest, "lines": lines_by_key}, ensure_ascii=False, indent=1))
-                    source = "generated"
-                else:
-                    log.warning("[%s] no chat lines generated; neutral defaults are used until the next start", cid)
-        log.info("[%s] 4/5 chat lines: %d own, %d from %s", cid, len(own), len(lines_by_key), source)
-        return {**lines_by_key, **own}
+                source = "defaults"
+                log.warning("[%s] no chat lines generated; neutral defaults are used until the next start", cid)
+        log.info("[%s] 4/4 chat lines: %d of %d situations from %s", cid, len(lines), len(keys), source)
+        return lines
+
+    @staticmethod
+    def _clean_lines(cid: str, raw: object) -> dict[str, list[str]]:
+        """Lines of a locked file, as the user left them. Broken entries are skipped, the file is never touched."""
+        if not isinstance(raw, dict):
+            log.warning("[%s] replies.json is locked but has no valid \"lines\" object; neutral defaults are used", cid)
+            return {}
+        lines: dict[str, list[str]] = {}
+        for key, values in raw.items():
+            if key not in REPLY_KEYS:
+                log.warning("[%s] replies.json: unknown situation %r ignored (known: %s)", cid, key, ", ".join(REPLY_KEYS))
+                continue
+            good = [t.strip() for t in (values if isinstance(values, list) else []) if isinstance(t, str) and t.strip()
+                    and valid_template(t, REPLY_KEYS[key].placeholders)]
+            if len(good) != (len(values) if isinstance(values, list) else 0) or not good:
+                log.warning("[%s] replies.json: %r has lines that are not text or lack the placeholders %s; they were skipped",
+                            cid, key, [f"{{{p}}}" for p in REPLY_KEYS[key].placeholders])
+            if good:
+                lines[key] = good
+        return lines
 
     async def _generate_replies(self, spec: CharacterSpec, persona: str, keys: list[str]) -> dict[str, list[str]]:
         situations = "\n".join(f'- "{k}": {REPLY_KEYS[k].situation}'
@@ -284,18 +296,3 @@ class CharacterBuilder:
             if good:
                 result[key] = good[:4]
         return result
-
-    # ------------------------------------------------------------------ 5. avatar
-
-    @staticmethod
-    def _step_avatar(cid: str, spec: CharacterSpec, folder: Path) -> tuple[bytes | None, str]:
-        path = folder / spec.avatar if spec.avatar else None
-        if path is None or not path.is_file():
-            log.info("[%s] 5/5 no avatar (the bot keeps its current one)", cid)
-            return None, ""
-        data = path.read_bytes()
-        if not _is_image(data) or len(data) > _MAX_AVATAR_BYTES:
-            log.warning("[%s] 5/5 avatar ignored: it must be a PNG/JPEG/GIF/WEBP image under 8 MB", cid)
-            return None, ""
-        log.info("[%s] 5/5 avatar ok (%d KB)", cid, len(data) // 1024)
-        return data, hashlib.sha1(data).hexdigest()

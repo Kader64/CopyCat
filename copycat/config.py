@@ -66,10 +66,9 @@ class CharactersConfig(_Section):
     model_config = SettingsConfigDict(env_prefix="CHARACTERS_")
 
     dir: Path = Path("characters")
-    default: str = "evelynn"          # active character on the very first start
+    default: str = "copycat"          # active character on the very first start
     filler_after_ms: int = Field(1500, ge=0)   # "thinking" filler if no audio after this long (0 = off)
     filler_volume: float = Field(0.8, ge=0, le=1)
-    generate_replies: bool = True     # let the LLM write the character's chat lines that are missing
 
 
 class CommandsConfig(_Section):

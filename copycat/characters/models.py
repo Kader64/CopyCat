@@ -8,9 +8,10 @@ import string
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 from copycat.characters.replies import REPLY_KEYS
+
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 DEFAULT_FILLERS = ["Hmm...", "Let me think...", "Mm, one moment..."]
@@ -37,18 +38,8 @@ class CharacterSpec(BaseModel):
     wake_words: list[str] = Field(default_factory=list)      # default: the name
     persona: str = "persona.md"
     voice: VoiceSpec = Field(default_factory=VoiceSpec)
-    avatar: str | None = "avatar.png"                        # optional
     status_text: str | None = None                           # "Listening to ..." (default: “Name”)
     fillers: list[str] = Field(default_factory=lambda: list(DEFAULT_FILLERS))  # [] = none
-    replies: dict[str, list[str]] = Field(default_factory=dict)   # your own chat lines, see replies.py
-
-    @field_validator("replies")
-    @classmethod
-    def _known_keys(cls, v: dict[str, list[str]]) -> dict[str, list[str]]:
-        unknown = sorted(set(v) - set(REPLY_KEYS))
-        if unknown:
-            raise ValueError(f"unknown reply keys {unknown} (known: {sorted(REPLY_KEYS)})")
-        return v
 
 
 def format_line(template: str, **fmt: object) -> str:
@@ -72,10 +63,8 @@ class Character:
     persona: str
     voice_id: str                       # voice name for the TTS server, e.g. "clone:evelynn"
     wake_words: list[str]
-    replies: dict[str, list[str]] = field(default_factory=dict)   # your lines, else generated ones
+    replies: dict[str, list[str]] = field(default_factory=dict)   # chat lines written by the LLM (text only)
     fillers: list[bytes] = field(default_factory=list)            # decoded audio, ready to play
-    avatar: bytes | None = None
-    avatar_hash: str = ""
     degraded_voice: bool = False        # cloning fell back to the speaker-only mode
 
     @property

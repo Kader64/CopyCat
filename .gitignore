@@ -15,11 +15,8 @@ data/*
 data/tts_profiles/*
 !data/tts_profiles/.gitkeep
 
-# characters: texts are committed, voices and images are yours, generated/ is a cache
+# characters: texts are committed, voices and images are yours (rights!)
 characters/*/*.wav
 characters/*/*.mp3
 characters/*/*.flac
 characters/*/*.ogg
-characters/*/avatar.*
-characters/*/generated/*
-!characters/*/generated/.gitkeep

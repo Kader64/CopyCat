@@ -13,10 +13,9 @@ limits:
 
 characters:
   dir: characters                  # one folder per character (see README)
-  default: evelynn                 # active character on the very first start
-  filler_after_ms: 1500            # short "thinking" sound if the reply has not started by then (0 = off)
+  default: copycat                 # active character on the very first start (falls back to another one if it cannot load)
+  filler_after_ms: 5000            # short "thinking" sound if the reply has not started by then (0 = off)
   filler_volume: 0.8
-  generate_replies: true           # the LLM writes the character's chat lines that character.yaml does not define
 
 commands:
   commands_file: config/commands.yaml
@@ -62,7 +61,7 @@ tts:
 
 ai:
   nim_base_url: "https://integrate.api.nvidia.com/v1"
-  primary_model: "qwen4-35b-a3b"
+  primary_model: "qwen/qwen4-35b-a3b"
   fallback_models:
     - "nvidia/nemotron-3-ultra-550b-a55b"
     - "nemotron-3-nano-omni-30b-a3b-reasoning"

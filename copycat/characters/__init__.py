@@ -1,4 +1,4 @@
-"""Characters: persona, voice, wake words, chat lines and avatar, kept in ``characters/<id>/``.
+"""Characters: persona, voice, wake words and chat lines, kept in ``characters/<id>/``.
 
 ``CharacterBuilder`` turns the basic files into a ready ``Character`` (the loading pipeline),
 ``CharacterManager`` knows which one is active.
