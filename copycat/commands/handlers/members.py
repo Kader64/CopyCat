@@ -74,6 +74,10 @@ class MoveMemberHandler(CommandHandler):
             return Outcome.not_found(f"**{member.display_name}** is not in a voice channel.")
         if member.voice.channel == channel:
             return Outcome.ok(f"**{member.display_name}** is already in **{channel.name}**.")
+        # Whatever the gates say: nobody is moved into a channel they cannot see or join.
+        perms = channel.permissions_for(member)
+        if not (perms.view_channel and perms.connect):
+            return Outcome.failed(f"**{member.display_name}** cannot see or join **{channel.name}**.")
         try:
             await member.move_to(channel, reason=_reason(call.ctx))
         except discord.Forbidden:
@@ -135,17 +139,15 @@ class SendMessageHandler(CommandHandler):
 
     class Params(HandlerParams):
         max_length: int = Field(1800, ge=1, le=1990)
-        # true: the speaker can only make the bot write where they could write themselves.
-        # false: anyone may make the bot post in any channel it can see.
-        speaker_channel_check: bool = True
+
+    def speaker_access_problem(self, ctx: CommandContext, args: dict) -> str | None:
+        perms = args["channel"].permissions_for(ctx.actor)
+        if not (perms.view_channel and perms.send_messages):
+            return f"{ctx.actor.display_name} cannot write in #{args['channel'].name}."
+        return None
 
     async def run(self, call: HandlerCall) -> Outcome:
         channel = call.args["channel"]
-        speaker = call.ctx.actor
-        if self.params.speaker_channel_check:
-            perms = channel.permissions_for(speaker)
-            if not (perms.view_channel and perms.send_messages):
-                return Outcome.denied(f"**{speaker.display_name}** cannot write in **#{channel.name}**.")
         text = discord.utils.escape_mentions(call.args["text"].strip())[: self.params.max_length]
         if not text:
             return Outcome.failed("The message is empty.")

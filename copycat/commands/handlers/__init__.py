@@ -24,7 +24,8 @@ from copycat.commands.resolver import Scope
 @dataclass(frozen=True, slots=True)
 class Arg:
     name: str
-    kind: Literal["member", "text", "channel", "voice_channel"]   # channel: text channel to post in
+    # channel: a text channel; owned_channel: a channel the bot created itself (any type)
+    kind: Literal["member", "text", "channel", "voice_channel", "category", "owned_channel"]
     description: str
     scope: Scope = "voice"   # members only, see MemberResolver.pool
     required: bool = True
@@ -59,12 +60,18 @@ class CommandHandler(ABC):
     arguments: ClassVar[tuple[Arg, ...]] = ()
     # Where the speaker's/bot's permissions are checked: the target's voice channel or the whole server.
     permission_scope: ClassVar[Literal["voice_channel", "guild"]] = "guild"
+    # True: the handler's result (Outcome.data) is handed back to the character, which then continues its reply.
+    returns_data: ClassVar[bool] = False
 
     class Params(HandlerParams):
         pass
 
     def __init__(self, params: dict[str, Any]):
         self.params = self.Params.model_validate(params)
+
+    def speaker_access_problem(self, ctx: CommandContext, args: dict[str, Any]) -> str | None:
+        """Gate 2 only: why the speaker could not do this themselves (e.g. no access to the channel), if so."""
+        return None
 
     @abstractmethod
     async def run(self, call: HandlerCall) -> Outcome: ...
@@ -79,4 +86,4 @@ def register_handler(cls: type[CommandHandler]) -> type[CommandHandler]:
 
 
 # Importing the modules registers their handlers.
-from copycat.commands.handlers import bot_control, members  # noqa: E402,F401
+from copycat.commands.handlers import bot_control, channels, members  # noqa: E402,F401

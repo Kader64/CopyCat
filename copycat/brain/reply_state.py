@@ -33,6 +33,10 @@ class ReplyState:
         self.segments.append(seg)
         return seg
 
+    def attach(self, segment: ActionSegment) -> None:
+        """Adds a segment created elsewhere (a reading whose result arrives later)."""
+        self.segments.append(segment)
+
     @property
     def has_content(self) -> bool:
         return bool(self.segments)

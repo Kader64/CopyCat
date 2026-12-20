@@ -29,10 +29,11 @@ class Outcome:
     status: Status
     message: str = ""
     embed: discord.Embed | None = None  # rich text-only output (e.g. !stats); voice ignores it
+    data: str = ""                      # text handed to the character (e.g. channel history); never shown in chat
 
     @classmethod
-    def ok(cls, message: str = "", embed: discord.Embed | None = None) -> Outcome:
-        return cls(Status.OK, message, embed)
+    def ok(cls, message: str = "", embed: discord.Embed | None = None, data: str = "") -> Outcome:
+        return cls(Status.OK, message, embed, data)
 
     @classmethod
     def denied(cls, message: str) -> Outcome:

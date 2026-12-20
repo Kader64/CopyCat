@@ -115,11 +115,22 @@ class MemberResolver:
 
     # ------------------------------------------------------------------ channels
 
-    def resolve_channel(self, query: str, guild: discord.Guild, kind: Literal["channel", "voice_channel"]) -> ChannelResolution:
-        """``channel``: a text channel (the chat of a voice channel is the fallback); ``voice_channel``: voice or stage."""
+    def resolve_channel(
+        self, query: str, guild: discord.Guild,
+        kind: Literal["channel", "voice_channel", "category", "owned_channel"], owned_ids: frozenset[int] = frozenset(),
+    ) -> ChannelResolution:
+        """``channel``: a text channel (the chat of a voice channel is the fallback); ``voice_channel``: voice or
+        stage; ``category``; ``owned_channel``: only channels the bot created itself (of any type)."""
         query = query.strip().lstrip("#").strip()
         voice = [*guild.voice_channels, *guild.stage_channels]
-        pools = [voice] if kind == "voice_channel" else [guild.text_channels, voice]
+        if kind == "voice_channel":
+            pools = [voice]
+        elif kind == "category":
+            pools = [guild.categories]
+        elif kind == "owned_channel":
+            pools = [[c for c in guild.channels if c.id in owned_ids]]
+        else:
+            pools = [guild.text_channels, voice]
         if direct := _CHANNEL_MENTION.match(query):
             wanted = int(direct.group(1) or direct.group(2))
             return ChannelResolution(next((c for pool in pools for c in pool if c.id == wanted), None))

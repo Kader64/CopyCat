@@ -1,6 +1,6 @@
-"""Conversation memory: a short sliding window per character, persisted as JSON.
+"""Conversation memory: a short sliding window per server and character, persisted as JSON.
 
-The bot is a single instance, so the memory of a character is shared by all servers."""
+``data/memory/<guild id>/<character id>.json``: what was said on one server never reaches another."""
 
 from __future__ import annotations
 
@@ -69,14 +69,15 @@ class MemoryStore:
     def __init__(self, max_turns: int, data_dir: Path):
         self.max_turns = max_turns
         self.dir = Path(data_dir) / "memory"
-        self._by_character: dict[str, ConversationMemory] = {}
+        self._memories: dict[tuple[int, str], ConversationMemory] = {}
 
-    def get(self, character_id: str) -> ConversationMemory:
-        if character_id not in self._by_character:
-            self._by_character[character_id] = ConversationMemory(self.max_turns, self.dir / f"{character_id}.json")
-        return self._by_character[character_id]
+    def get(self, guild_id: int, character_id: str) -> ConversationMemory:
+        key = (guild_id, character_id)
+        if key not in self._memories:
+            self._memories[key] = ConversationMemory(self.max_turns, self.dir / str(guild_id) / f"{character_id}.json")
+        return self._memories[key]
 
-    async def clear(self, character_id: str) -> None:
-        mem = self.get(character_id)
+    async def clear(self, guild_id: int, character_id: str) -> None:
+        mem = self.get(guild_id, character_id)
         mem.clear()
         await mem.save()

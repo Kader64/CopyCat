@@ -40,6 +40,19 @@ class ActionRunner:
     def submit(self, tag: ActionTag, segment: ActionSegment) -> None:
         self._queue.put_nowait((tag, segment))
 
+    async def fetch(self, tag: ActionTag, segment: ActionSegment) -> str:
+        """An action whose result goes back to the character (reading a channel): run it now, report what came out."""
+        label = tag.render(limit=120)
+        if self.ctx is None:
+            segment.done, segment.failure = True, "nobody to act for"
+            return f"{label} could not be done. Carry on in your own words."
+        prepared = await self.system.prepare_action(tag, self.ctx)
+        outcome = prepared if isinstance(prepared, Outcome) else await self.system.run_prepared(prepared)
+        self._finish(tag, segment, outcome)
+        if outcome.status is Status.OK:
+            return outcome.data or outcome.message
+        return f"It failed: {_plain(outcome.message) or outcome.status.value}. Carry on in your own words."
+
     async def drain(self) -> None:
         await self._queue.join()
 

@@ -34,7 +34,6 @@ class CommandSpec(BaseModel):
     aliases: list[str] = Field(default_factory=list)       # commands only
     owner_only: bool = False              # only the bot owner may use it
     permissions: list[str] = Field(default_factory=list)   # Discord permissions the speaker must have ([] = anyone)
-    cooldown_s: float = Field(0.0, ge=0)  # per speaker
     defer: bool = False                   # actions only: run after the character has finished speaking
     examples: list[str] = Field(default_factory=list)      # actions only: sample tag lines shown to the LLM
 

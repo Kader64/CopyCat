@@ -3,12 +3,19 @@
 One code path for text commands and for actions the character triggers while talking. ``prepare``
 does everything that can say "no"; ``run`` does the work (so a deferred action can be checked now
 and executed later).
+
+The speaker's permissions are the business of two gates:
+  gate 1 (always)  the character is *told* what the speaker may ask for (``speaker_allowed``) and decides
+                   by itself whether to act anyway.
+  gate 2 (optional) ``enforce_speaker`` re-checks the permissions at execution time. Off: the character's
+                   decision is final, because an action is its own will, not the speaker's command.
+Text commands are issued by people, so they are always checked. Rules about *targets* (protected users,
+channels the bot did not create, ...) apply regardless of the gates.
 """
 
 from __future__ import annotations
 
 import logging
-import time
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -33,10 +40,11 @@ class Prepared:
 
 
 class CommandExecutor:
-    def __init__(self, registry: CommandRegistry, resolver: MemberResolver, protected_ids: Collection[int] = ()):
+    def __init__(self, registry: CommandRegistry, resolver: MemberResolver, protected_ids: Collection[int] = (),
+                 *, enforce_speaker: bool = True):
         self.registry, self.resolver = registry, resolver
         self.protected_ids = frozenset(protected_ids)
-        self._last_used: dict[tuple[int, str], float] = {}
+        self.enforce_speaker = enforce_speaker   # gate 2 for actions (text commands are always enforced)
 
     async def execute(self, name: str, ctx: CommandContext, raw: Mapping[str, Any]) -> Outcome:
         prepared = await self.prepare(name, ctx, raw)
@@ -46,14 +54,18 @@ class CommandExecutor:
         cmd = self.registry.get(name)
         if cmd is None:
             return Outcome.failed(f"`{name}` is not available.")
-        if not await self._owner_ok(cmd, ctx):
+        enforce = ctx.source == "text" or self.enforce_speaker
+        if enforce and not await self._owner_ok(cmd, ctx):
             return Outcome.denied("Only the bot owner can use that.")
         args = self._resolve_args(cmd, ctx, raw)
         if isinstance(args, Outcome):
             return args
-        for check in (self._check_protected, self._check_permissions, self._check_cooldown):
-            if (refusal := check(cmd, ctx, args)) is not None:
-                return refusal
+        if (refusal := self._check_protected(cmd, ctx, args)) is not None:
+            return refusal
+        if (refusal := self._check_permissions(cmd, ctx, args, enforce)) is not None:
+            return refusal
+        if enforce and (problem := cmd.handler.speaker_access_problem(ctx, args)):
+            return Outcome.denied(problem)
         return Prepared(cmd, ctx, args)
 
     async def run(self, prepared: Prepared) -> Outcome:
@@ -99,13 +111,16 @@ class CommandExecutor:
                 else:
                     where = "in a voice channel" if arg.scope == "voice" else "on this server"
                     return Outcome.not_found(f"No member matching “{value}” {where}.")
-            else:  # channel / voice_channel
-                found = self.resolver.resolve_channel(value, ctx.guild, arg.kind)
+            else:  # channel / voice_channel / category / owned_channel
+                owned = ctx.bot.owned_channels.ids(ctx.guild.id) if arg.kind == "owned_channel" else frozenset()  # type: ignore[attr-defined]
+                found = self.resolver.resolve_channel(value, ctx.guild, arg.kind, owned)
                 if found.channel is not None:
                     args[arg.name] = found.channel
                 elif found.ambiguous:
                     names = ", ".join(f"**{c.name}**" for c in found.ambiguous[:4])
                     return Outcome.not_found(f"“{value}” is ambiguous: {names}. Be more specific.")
+                elif arg.kind == "owned_channel":
+                    return Outcome.not_found(f"I have not created a channel like “{value}”, so I may not touch it.")
                 else:
                     return Outcome.not_found(f"No channel matching “{value}”.")
         return args
@@ -118,12 +133,12 @@ class CommandExecutor:
                 return Outcome.denied(f"**{member.display_name}** is protected.")
         return None
 
-    def _check_permissions(self, cmd: RegisteredCommand, ctx: CommandContext, args: dict[str, Any]) -> Outcome | None:
+    def _check_permissions(self, cmd: RegisteredCommand, ctx: CommandContext, args: dict[str, Any], enforce: bool) -> Outcome | None:
         needed = cmd.spec.permissions
         if not needed:
             return None
         channel = self._permission_channel(cmd, ctx, args)
-        subjects = [(ctx.actor, Outcome.denied)]
+        subjects = [(ctx.actor, Outcome.denied)] if enforce else []
         if not ctx.guild.me.guild_permissions.administrator:  # Administrator already covers everything
             subjects.append((ctx.guild.me, Outcome.failed))
         for who, refuse in subjects:
@@ -148,13 +163,3 @@ class CommandExecutor:
             if member.voice and member.voice.channel:
                 return member.voice.channel
         return ctx.voice_channel
-
-    def _check_cooldown(self, cmd: RegisteredCommand, ctx: CommandContext, args: dict[str, Any]) -> Outcome | None:
-        if cmd.spec.cooldown_s <= 0:
-            return None
-        key, now = (ctx.actor.id, cmd.name), time.monotonic()
-        wait = self._last_used.get(key, -cmd.spec.cooldown_s) + cmd.spec.cooldown_s - now
-        if wait > 0:
-            return Outcome.denied(f"Slow down: try again in {wait:.0f}s.")
-        self._last_used[key] = now
-        return None

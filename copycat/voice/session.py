@@ -83,7 +83,7 @@ class GuildVoiceSession:
             log.exception("stop_listening failed")
         self.playback.stop()
         await self.receiver.stop()
-        await self.bot.active_memory().save()
+        await self.bot.active_memory(self.guild.id).save()
         log.info("Voice session stopped in %s", self.guild.name)
 
     # ------------------------------------------------------------------ control from outside
@@ -189,7 +189,7 @@ class GuildVoiceSession:
         self.receiver.pause()
         self._drain_utterances()
         character = self.bot.characters.active
-        memory = self.bot.active_memory()
+        memory = self.bot.active_memory(self.guild.id)
         state = ReplyState()
         deferred = req.context.deferred if req.context is not None else []
         filler = None
@@ -262,6 +262,6 @@ class GuildVoiceSession:
             "channel": getattr(self.vc.channel, "name", None),
             "state": "switching character" if self._held else "responding" if self._responding else "listening",
             "queries": self.queries,
-            "memory_turns": len(self.bot.active_memory()),
+            "memory_turns": len(self.bot.active_memory(self.guild.id)),
             "uptime_s": int(time.time() - self.started_at),
         }

@@ -4,6 +4,11 @@ LLM generation and synthesis overlap: audio starts after the first sentence. Act
 model in the middle of its answer are placed in the speech as cue points: the action is triggered
 exactly when the words before the tag are played (or at once if nothing has been spoken yet).
 
+One kind of action needs an answer: reading a channel. When the model writes such a tag it stops there,
+the result is fetched, and the model is called once more to continue its reply with the result in hand
+(its first part is already being spoken meanwhile). That costs one more LLM call per reading, so the
+number of readings per reply is limited.
+
 The Replier does not touch the memory; the caller decides what to remember (see ``ReplyState``).
 """
 
@@ -40,6 +45,7 @@ class SpeechStream(Protocol):
 
 class ActionSink(Protocol):
     def submit(self, tag: ActionTag, segment: ActionSegment) -> None: ...
+    async def fetch(self, tag: ActionTag, segment: ActionSegment) -> str: ...
 
 
 @dataclass(slots=True)
@@ -61,6 +67,23 @@ class ReplyResult:
     error: str = ""
 
 
+@dataclass(slots=True)
+class _Read:      # a reading that was already executed; only its place in the memory is queued
+    segment: ActionSegment
+
+
+@dataclass(slots=True)
+class _Dropped:   # an action over the limit: never executed, remembered as not done
+    tag: ActionTag
+    reason: str
+
+
+_FOLLOW_UP = (
+    "(System note, not a person speaking.) Result of your {tag}:\n{result}\n"
+    "Continue your reply exactly where you stopped. Do not repeat what you already said."
+)
+
+
 class Replier:
     def __init__(self, llm: NIMClient, tts: TTSClient):
         self.llm, self.tts = llm, tts
@@ -76,36 +99,70 @@ class Replier:
         state: ReplyState,
         allowed_actions: Collection[str] = (),
         on_first_audio: Callable[[], None] | None = None,
+        max_actions: int = 5,
+        data_actions: Collection[str] = (),
+        max_reads: int = 2,
     ) -> ReplyResult:
         messages = [ChatMessage.system(system_prompt), *history, req.message()]
-        queue: asyncio.Queue[str | ActionTag | None] = asyncio.Queue()
+        queue: asyncio.Queue[str | ActionTag | _Read | _Dropped | None] = asyncio.Queue()
         marks: dict[str, float] = {}
 
         async def produce() -> None:
-            think, splitter = ThinkFilter(), SentenceSplitter(min_chars=60, first_min_chars=20, max_chars=260)
-            parser = TagStreamParser(allowed_actions)
-
-            async def handle(text: str) -> None:
-                for piece in parser.feed(text):
-                    if isinstance(piece, ActionTag):
-                        for s in splitter.flush():  # the words before the tag must be complete: that is where it fires
-                            await queue.put(s)
-                        await queue.put(piece)
-                    else:
-                        for s in splitter.feed(piece):
-                            await queue.put(s)
-
+            seen = reads = 0
             try:
-                async with aclosing(self.llm.stream(messages)) as deltas:
-                    async for delta in deltas:
-                        marks.setdefault("llm_first_token", time.monotonic())
-                        await handle(think.feed(delta))
-                await handle(think.flush())
-                for rest in parser.finish():
-                    for s in splitter.feed(rest):
+                while True:
+                    think, splitter = ThinkFilter(), SentenceSplitter(min_chars=60, first_min_chars=20, max_chars=260)
+                    parser = TagStreamParser(allowed_actions)
+                    written: list[str] = []          # this round as the model wrote it
+                    pending: ActionTag | None = None
+
+                    async def handle(text: str) -> bool:
+                        """Feeds text to the speech; True = a reading was requested and this round ends."""
+                        nonlocal seen, pending
+                        for piece in parser.feed(text):
+                            if not isinstance(piece, ActionTag):
+                                written.append(piece)
+                                for s in splitter.feed(piece):
+                                    await queue.put(s)
+                                continue
+                            for s in splitter.flush():   # the words before the tag must be complete: that is where it fires
+                                await queue.put(s)
+                            seen += 1
+                            if seen > max_actions:
+                                log.warning("Action %s dropped: more than %d actions in one reply", piece.name, max_actions)
+                                await queue.put(_Dropped(piece, f"too many actions in one reply (limit {max_actions})"))
+                                continue
+                            if piece.name in data_actions:
+                                if reads >= max_reads:
+                                    await queue.put(_Dropped(piece, f"too many readings in one reply (limit {max_reads})"))
+                                    continue
+                                written.append(piece.render(limit=200))
+                                pending = piece
+                                return True
+                            written.append(piece.render(limit=200))
+                            await queue.put(piece)
+                        return False
+
+                    async with aclosing(self.llm.stream(messages)) as deltas:
+                        async for delta in deltas:
+                            marks.setdefault("llm_first_token", time.monotonic())
+                            if await handle(think.feed(delta)):
+                                break
+                    if pending is None and not await handle(think.flush()):
+                        for rest in parser.finish():
+                            written.append(rest)
+                            for s in splitter.feed(rest):
+                                await queue.put(s)
+                    for s in splitter.flush():
                         await queue.put(s)
-                for s in splitter.flush():
-                    await queue.put(s)
+                    if pending is None:
+                        return
+                    segment = ActionSegment(pending)
+                    await queue.put(_Read(segment))
+                    reads += 1
+                    note = await sink.fetch(pending, segment)    # runs while the first part is being spoken
+                    messages.append(ChatMessage.from_assistant("".join(written).strip()))
+                    messages.append(ChatMessage("user", _FOLLOW_UP.format(tag=pending.render(limit=120), result=note)))
             finally:
                 await queue.put(None)
 
@@ -118,6 +175,13 @@ class Replier:
                         sink.submit(item, segment)           # nothing spoken yet: act right away
                     else:
                         stream.cue(lambda i=item, s=segment: sink.submit(i, s))
+                    continue
+                if isinstance(item, _Read):
+                    state.attach(item.segment)
+                    continue
+                if isinstance(item, _Dropped):
+                    segment = state.add_action(item.tag)
+                    segment.done, segment.failure = True, item.reason
                     continue
                 text = clean_for_tts(item)
                 if not text:

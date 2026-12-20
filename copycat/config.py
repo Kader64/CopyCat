@@ -83,6 +83,15 @@ class CommandsConfig(_Section):
     actions_enabled: bool = True          # false = the character can only talk
     prompt_max_members: int = Field(25, ge=1)    # members listed to the LLM as possible targets
     prompt_max_channels: int = Field(25, ge=1)   # channels listed to the LLM
+    # Anti-spam limits (they bind the bot only; people cannot trigger actions, they can only ask).
+    max_actions_per_reply: int = Field(5, ge=1)  # action tags in ONE reply; the rest is dropped
+    max_created_channels: int = Field(10, ge=1)  # channels the bot may have created per server at a time
+    max_clear_messages: int = Field(50, ge=1, le=100)    # messages it may delete from a channel at once
+    history_max_messages: int = Field(20, ge=1, le=100)  # messages it may read from a channel at once
+    history_reads_per_reply: int = Field(2, ge=1, le=5)  # channel readings in ONE reply (each costs one more LLM call)
+    # Gate 2. Gate 1 always runs: the character is told what the speaker may ask for and decides itself.
+    # true: additionally refuse at execution time when the speaker lacks the permission (logged).
+    enforce_speaker_permissions: bool = False
 
     _csv_protected = field_validator("protected_user_ids", mode="before")(_csv)
 

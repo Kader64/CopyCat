@@ -88,13 +88,15 @@ class StopHandler(CommandHandler):
 
 @register_handler
 class ClearMemoryHandler(CommandHandler):
+    """Wipes the memory of the active character on THIS server (other servers are not touched)."""
+
     name = "bot_clear_memory"
 
     async def run(self, call: HandlerCall) -> Outcome:
         bot = _bot(call)
         if bot.characters.active is None:
             return Outcome.failed("No character is loaded yet.")
-        await bot.memory.clear(bot.characters.active.id)
+        await bot.memory.clear(call.ctx.guild.id, bot.characters.active.id)   # this server only
         return Outcome.ok(say(call, "cleared"))
 
 
@@ -154,7 +156,7 @@ class StatsHandler(CommandHandler):
         embed.add_field(name="Character", value=char.name if char else "loading...")
         embed.add_field(name="Voice sessions", value=f"{len(sessions)}/{'∞' if limit < 0 else limit}")
         embed.add_field(name="Servers", value=str(len(bot.guilds)))
-        embed.add_field(name="Memory turns", value=str(len(bot.active_memory())) if char else "-")
+        embed.add_field(name="Memory turns (this server)", value=str(len(bot.active_memory(call.ctx.guild.id))) if char else "-")
         embed.add_field(name="Uptime", value=f"{int(time.time() - bot.started_at) // 60} min")
         embed.add_field(name="TTS", value=bot.settings.tts.backend)
         embed.add_field(name="LLM", value=bot.llm.current_model, inline=False)

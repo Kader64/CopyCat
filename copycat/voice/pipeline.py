@@ -45,12 +45,15 @@ class VoiceRequestPipeline:
         ctx = req.context if isinstance(req.context, CommandContext) else None
         actions_block = await self.commands.actions_prompt(ctx) if ctx else None
         system = build_system_prompt(character, actions_block)
+        cfg = self.commands.cfg
         runner = ActionRunner(self.commands, ctx, state)
         runner.start()
         try:
             result = await self.replier.reply(
                 req, system, character.voice_id, memory.history(), open_stream, runner, state,
                 allowed_actions=self.commands.action_names if actions_block else (), on_first_audio=on_first_audio,
+                max_actions=cfg.max_actions_per_reply, data_actions=self.commands.data_action_names,
+                max_reads=cfg.history_reads_per_reply,
             )
             await runner.drain()
         finally:

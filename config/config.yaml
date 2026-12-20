@@ -14,7 +14,7 @@ limits:
 characters:
   dir: characters                  # one folder per character (see README)
   default: copycat                 # active character on the very first start (falls back to another one if it cannot load)
-  filler_after_ms: 5000            # short "thinking" sound if the reply has not started by then (0 = off)
+  filler_after_ms: 1500            # short "thinking" sound if the reply has not started by then (0 = off)
   filler_volume: 0.8
 
 commands:
@@ -24,6 +24,14 @@ commands:
   actions_enabled: true            # false = the character can only talk
   prompt_max_members: 25           # members listed to the LLM as possible targets
   prompt_max_channels: 25          # channels listed to the LLM
+  # Limits against spam. They bind the bot only: people cannot trigger actions, they can only ask.
+  max_actions_per_reply: 10         # action tags in ONE reply; the rest is dropped (and remembered as not done)
+  max_created_channels: 3         # channels the bot may have created per server at a time
+  max_clear_messages: 50           # messages it may delete from a channel it created, at once (max 100)
+  history_max_messages: 20         # messages it may read from a channel at once (max 100)
+  history_reads_per_reply: 2       # channel readings in ONE reply (each one costs one more LLM call)
+  # Gate 2 (this switch):refuse at execution when the speaker lacks the permission (logged). Off = the character's own decision is final, e.g. it may mute someone on its own initiative.
+  enforce_speaker_permissions: false
 
 audio:
   vad_threshold: 0.5
@@ -61,10 +69,11 @@ tts:
 
 ai:
   nim_base_url: "https://integrate.api.nvidia.com/v1"
-  primary_model: "qwen/qwen4-35b-a3b"
+  primary_model: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
   fallback_models:
     - "nvidia/nemotron-3-ultra-550b-a55b"
-    - "nemotron-3-nano-omni-30b-a3b-reasoning"
+    - "nvidia/nemotron-3.5-lightning-30b-a3b"
+    - "qwen/qwen4-35b-a3b"
   max_tokens: 1024
   temperature: 0.8
   top_p: 0.9
@@ -72,7 +81,7 @@ ai:
   first_token_timeout_s: 8.0
   max_retries_per_model: 2
   retry_backoff_base_s: 1.0
-  conversation_turns: 15           # remembered exchanges per character (shared by all servers)
+  conversation_turns: 15           # remembered exchanges per character per server
 
 logging:
   level: INFO

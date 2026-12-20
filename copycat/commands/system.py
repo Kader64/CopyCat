@@ -39,12 +39,18 @@ class CommandSystem:
         self.commands = CommandRegistry.from_specs(self.file.commands, "commands")
         self.actions = CommandRegistry.from_specs(self.file.actions, "actions") if cfg.actions_enabled else CommandRegistry()
         self.command_executor = CommandExecutor(self.commands, self.resolver, cfg.protected_user_ids)
-        self.action_executor = CommandExecutor(self.actions, self.resolver, cfg.protected_user_ids)
+        self.action_executor = CommandExecutor(self.actions, self.resolver, cfg.protected_user_ids,
+                                               enforce_speaker=cfg.enforce_speaker_permissions)
         self.bot: commands.Bot | None = None
 
     @property
     def action_names(self) -> frozenset[str]:
         return frozenset(c.name for c in self.actions.all())
+
+    @property
+    def data_action_names(self) -> frozenset[str]:
+        """Actions whose result goes back to the character (it continues its reply afterwards)."""
+        return frozenset(c.name for c in self.actions.all() if c.handler.returns_data)
 
     async def start(self, bot: commands.Bot) -> None:
         self.bot = bot

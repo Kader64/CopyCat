@@ -1,17 +1,19 @@
 # CopyCat: commands and actions, and who may use them. Independent of the character.
 #
-# permissions:  Discord permissions the PERSON must have ([] = anyone). The bot itself is expected to run
-#               with Administrator (discord.require_admin), so it never lacks a permission.
-#               Names: https://discordpy.readthedocs.io/en/stable/api.html#discord.Permissions
+# permissions:  Discord permissions a PERSON needs ([] = anyone). The values below are the correct
+#               ones for each action; you should not need to change them.
 # owner_only:   only the bot owner (Discord application owner or discord.owner_ids).
-# cooldown_s:   per person.
 # enabled:      false removes it completely.
 #
-# commands  - text commands, e.g. "!join".
-# actions   - things the character can do on its own while talking. The character decides WHETHER to do
-#             it (persona, mood); the permissions below decide whether the person who asked is ALLOWED to
-#             ask. "permissions: []" = anyone may ask. The LLM triggers actions with inline tags such as
-#             [KICK John]; `description` and `examples` are what it is told about each one.
+# commands  - text commands such as "!join". They are issued by people, so permissions are always enforced.
+# actions   - things the character does by ITSELF while talking, with inline tags such as [KICK John].
+#             People cannot trigger them, they can only ask: the character decides whether to act, and it may
+#             also act on its own initiative. How the permissions apply to actions:
+#               gate 1 (always): the character is told what the speaker may ask for and what not, and decides.
+#               gate 2 (optional): commands.enforce_speaker_permissions in config.yaml (default off) additionally
+#               refuses, at execution time, when the speaker lacks the permission (it is logged).
+#             Limits against spam (actions per reply, created channels, ...): the `commands:` section of config.yaml.
+#
 
 commands:
   join:
@@ -28,7 +30,7 @@ commands:
   clone:
     handler: bot_clone
     aliases: [copy]
-    owner_only: true                # switches the character on EVERY server
+    owner_only: true
     description: "Switch to another character: !clone \"name\". `!clone list` shows them."
   stats:
     handler: bot_stats
@@ -39,13 +41,16 @@ commands:
     owner_only: true
     description: "Wipe the active character's memory of past conversations."
 
+
 actions:
+  # ---- people in voice
   mute:
     handler: voice_state
     params: {mute: true}
     permissions: [mute_members]
     description: "Server-mute a person in voice."
-    examples: ['"Fine, quiet for you. [MUTE John]"']
+    examples:
+      - '"Okay, that is enough from you, Sam. [MUTE Sam] Silence is golden."'
   unmute:
     handler: voice_state
     params: {mute: false}
@@ -66,29 +71,80 @@ actions:
     params: {disconnect: true}
     permissions: [move_members]
     description: "Throw a person out of the voice channel (they can come back)."
-    examples: ['"Out you go. [KICK John] Next!"']
+    examples:
+      - '"You insult me once more and... [KICK John] ...well, that was predictable."'
   move:
     handler: move_member
     permissions: [move_members]
-    description: "Move a person to another voice channel."
-    examples: ['"Off to the lounge with you. [MOVE John | Lounge]"']
+    description: "Move a person to another voice channel (only to one they can see and join)."
+    examples:
+      - '"You two are too loud for this room. [MOVE John | Lounge] Go and be loud there."'
+
+  # ---- writing
   message:
     handler: send_message
-    params:
-      speaker_channel_check: true   # false = anyone can make the bot post in ANY channel it can see
-      max_length: 1800
+    params: {max_length: 1800}
     permissions: []
-    #cooldown_s: 10
-    description: "Post a text message in a text channel, written by you. Pick the channel from the list when nobody names one; if none fits, say so aloud instead. No square brackets inside the text."
-    examples: ['"Alright, I will write it down for you. [MESSAGE #general | Once upon a time...]"']
+    description: "Post a text message in a text channel, written by you. Pick the channel from the list when nobody names one; if none fits, say so aloud instead. Only the person's real access to the channel matters, see the list."
+    examples:
+      - '"Alright, I will write it down for you. [MESSAGE #general | Once upon a time...]"'
   dm:
     handler: send_dm
     params:
-      template: "{text}"            # may also use {sender} (who asked) and {bot} (your name)
+      template: "{text}"            # may also use {sender} (who was talking to you) and {bot} (your name)
       max_length: 500
     permissions: []
-    description: "Send a private message to a person. No square brackets inside the text."
-    examples: ['"I will tell him myself. [DM John | Your turn to pick the game.]"']
+    description: "Send a private message to a person."
+    examples:
+      - '"I will tell him myself. [DM John | Your turn to pick the game.]"'
+  read_history:
+    handler: read_history
+    permissions: []
+    description: "Read the latest messages of a text channel (count optional, you get a limited number). Write it where you need to know the content: you then receive the messages and carry on."
+    examples:
+      - '"Let me see what you lot have been writing about me. [READ_HISTORY #general | 10]"'
+
+  # ---- channels
+  create_text:
+    handler: create_text
+    permissions: [manage_channels]
+    description: "Create a text channel (optionally inside a category)."
+    examples:
+      - '"This topic deserves its own room. [CREATE_TEXT movie-night | Fun] Done."'
+  create_voice:
+    handler: create_voice
+    permissions: [manage_channels]
+    description: "Create a voice channel (optionally inside a category)."
+  create_category:
+    handler: create_category
+    permissions: [manage_channels]
+    description: "Create a category."
+  rename_channel:
+    handler: rename_channel
+    permissions: [manage_channels]
+    description: "Rename a channel you created."
+  set_topic:
+    handler: set_topic
+    permissions: [manage_channels]
+    description: "Change the topic of a text channel you created."
+  set_limit:
+    handler: set_limit
+    permissions: [manage_channels]
+    description: "Set the maximum number of people in a voice channel you created (0 = unlimited)."
+  delete_channel:
+    handler: delete_channel
+    permissions: [manage_channels]
+    description: "Delete a channel you created."
+    examples:
+      - '"The party is over. [DELETE_CHANNEL movie-night] Gone."'
+  clear_messages:
+    handler: clear_messages
+    permissions: [manage_messages]
+    description: "Delete the latest N messages of a channel you created (you choose N, there is a ceiling)."
+    examples:
+      - '"Let us pretend that never happened. [CLEAR_MESSAGES movie-night | 5]"'
+
+  # ---- bot itself
   join:
     handler: bot_join
     defer: true

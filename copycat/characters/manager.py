@@ -45,14 +45,6 @@ class CharacterManager:
         self.active = char
         self._write_state(character=char.id)
 
-    def identity_hash(self, guild_id: int) -> str:
-        return str((self._read_state().get("identity") or {}).get(str(guild_id), ""))
-
-    def remember_identity(self, guild_id: int, digest: str) -> None:
-        identity = dict(self._read_state().get("identity") or {})
-        identity[str(guild_id)] = digest
-        self._write_state(identity=identity)
-
     # ------------------------------------------------------------------ state file
 
     def _read_state(self) -> dict:
