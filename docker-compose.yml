@@ -1,0 +1,51 @@
+# CopyCat stack: bot + TTS server (NVIDIA GPU required).
+#   docker compose up --build        restart after changes: docker compose restart copycat
+# The TTS backend is chosen by TTS_BACKEND in .env (folder tts/<backend>/).
+# The bot writes the voice profiles of the characters to data/tts_profiles/; the TTS server reads them.
+
+services:
+  tts:
+    build:
+      context: ./tts/${TTS_BACKEND:-qwen3}
+    image: copycat-tts:${TTS_BACKEND:-qwen3}
+    container_name: copycat-tts
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8880:8880"
+    volumes:
+      - ./data/tts_profiles:/voices/profiles:ro
+      - tts_cache:/home/appuser/.cache/huggingface
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  copycat:
+    build: .
+    image: copycat:dev
+    container_name: copycat
+    restart: "no"                  # restarts are manual
+    env_file: [.env]
+    depends_on: [tts]
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+    volumes:
+      - ./copycat:/app/copycat     # code: edit, then `docker compose restart copycat`
+      - ./config:/app/config:ro    # config.yaml, commands.yaml, people.yaml
+      - ./characters:/app/characters   # one folder per character (generated/ is written by the bot)
+      - ./data:/app/data           # memory, state.json, TTS profiles
+      - models:/models
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+volumes:
+  tts_cache:
+  models:

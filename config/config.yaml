@@ -1,0 +1,79 @@
+# CopyCat configuration. Precedence: environment / .env > this file > defaults.
+# Secrets (DISCORD_TOKEN, AI_NIM_API_KEY) belong in .env only.
+# Who may use which command or action: commands.yaml. Spoken names of members: people.yaml.
+
+discord:
+  command_prefix: "!"
+  owner_ids: []                    # extra user IDs allowed to use owner_only commands
+  auto_leave_minutes: 5            # leave an empty voice channel after N minutes (0 = never)
+  require_admin: true              # refuse !join on servers where the bot has no Administrator permission
+
+limits:
+  max_voice_sessions: 1            # voice sessions at the same time over ALL servers (-1 = no limit)
+
+characters:
+  dir: characters                  # one folder per character (see README)
+  default: evelynn                 # active character on the very first start
+  filler_after_ms: 1500            # short "thinking" sound if the reply has not started by then (0 = off)
+  filler_volume: 0.8
+  generate_replies: true           # the LLM writes the character's chat lines that character.yaml does not define
+
+commands:
+  commands_file: config/commands.yaml
+  people_file: config/people.yaml
+  protected_user_ids: []           # user IDs nobody can target with actions
+  actions_enabled: true            # false = the character can only talk
+  prompt_max_members: 25           # members listed to the LLM as possible targets
+  prompt_max_channels: 25          # channels listed to the LLM
+
+audio:
+  vad_threshold: 0.5
+  vad_min_speech_ms: 200           # shorter sounds (clicks, coughs) are ignored
+  vad_pre_roll_ms: 300
+  silence_ms: 700                  # pause that ends an utterance
+  command_silence_ms: 1200         # pause that ends a request spoken after the wake word alone
+  max_utterance_ms: 30000
+  min_utterance_ms: 350
+  min_rms: 0.004
+  speech_prebuffer_ms: 1000        # audio buffered before a reply starts (smoothness vs. latency)
+  speech_rebuffer_ms: 600          # audio buffered before resuming after a TTS underrun
+
+wake:                              # the wake words themselves belong to the character (character.yaml)
+  threshold: 0.8                   # fuzzy match for words longer than 5 letters; shorter ones must match exactly
+  min_query_words: 2               # fewer words than this (besides wake word/greeting) = wait for the request
+  follow_up_timeout_ms: 6000
+  ack_volume: 0.6                  # volume of the activation sound
+
+stt:
+  model: large-v3-turbo
+  device: cuda                     # cuda | cpu | auto
+  compute_type: int8_float16       # int8 on cpu
+  beam_size: 5
+  cpu_threads: 4
+  language: en                     # default; a character may set its own language
+  min_language_probability: 0.4
+
+tts:
+  url: "http://tts:8880"
+  model: tts-1
+  sample_rate: 24000
+  speed: 1.0
+  timeout_s: 60                    # the voice comes from the character
+
+ai:
+  nim_base_url: "https://integrate.api.nvidia.com/v1"
+  primary_model: "qwen4-35b-a3b"
+  fallback_models:
+    - "nvidia/nemotron-3-ultra-550b-a55b"
+    - "nemotron-3-nano-omni-30b-a3b-reasoning"
+  max_tokens: 1024
+  temperature: 0.8
+  top_p: 0.9
+  request_timeout_s: 30.0
+  first_token_timeout_s: 8.0
+  max_retries_per_model: 2
+  retry_backoff_base_s: 1.0
+  conversation_turns: 15           # remembered exchanges per character (shared by all servers)
+
+logging:
+  level: INFO

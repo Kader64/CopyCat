@@ -1,0 +1,102 @@
+# CopyCat: commands and actions, and who may use them. Independent of the character.
+#
+# permissions:  Discord permissions the PERSON must have ([] = anyone). The bot itself is expected to run
+#               with Administrator (discord.require_admin), so it never lacks a permission.
+#               Names: https://discordpy.readthedocs.io/en/stable/api.html#discord.Permissions
+# owner_only:   only the bot owner (Discord application owner or discord.owner_ids).
+# cooldown_s:   per person.
+# enabled:      false removes it completely.
+#
+# commands  - text commands, e.g. "!join".
+# actions   - things the character can do on its own while talking. The character decides WHETHER to do
+#             it (persona, mood); the permissions below decide whether the person who asked is ALLOWED to
+#             ask. "permissions: []" = anyone may ask. The LLM triggers actions with inline tags such as
+#             [KICK John]; `description` and `examples` are what it is told about each one.
+
+commands:
+  join:
+    handler: bot_join
+    aliases: [come]
+    description: "Join your voice channel (or the one you name)."
+  leave:
+    handler: bot_leave
+    aliases: [disconnect, bye]
+    description: "Leave the voice channel."
+  stop:
+    handler: bot_stop
+    description: "Interrupt whatever the bot is saying or doing right now. It remembers who interrupted."
+  clone:
+    handler: bot_clone
+    aliases: [copy]
+    owner_only: true                # switches the character on EVERY server
+    description: "Switch to another character: !clone \"name\". `!clone list` shows them."
+  stats:
+    handler: bot_stats
+    aliases: [status]
+    description: "Show the current state of the bot."
+  clear:
+    handler: bot_clear_memory
+    owner_only: true
+    description: "Wipe the active character's memory of past conversations."
+
+actions:
+  mute:
+    handler: voice_state
+    params: {mute: true}
+    permissions: [mute_members]
+    description: "Server-mute a person in voice."
+    examples: ['"Fine, quiet for you. [MUTE John]"']
+  unmute:
+    handler: voice_state
+    params: {mute: false}
+    permissions: [mute_members]
+    description: "Remove the server-mute of a person."
+  deafen:
+    handler: voice_state
+    params: {deafen: true}
+    permissions: [deafen_members]
+    description: "Server-deafen a person: they cannot hear anyone."
+  undeafen:
+    handler: voice_state
+    params: {deafen: false}
+    permissions: [deafen_members]
+    description: "Remove the server-deafen of a person."
+  kick:
+    handler: voice_state
+    params: {disconnect: true}
+    permissions: [move_members]
+    description: "Throw a person out of the voice channel (they can come back)."
+    examples: ['"Out you go. [KICK John] Next!"']
+  move:
+    handler: move_member
+    permissions: [move_members]
+    description: "Move a person to another voice channel."
+    examples: ['"Off to the lounge with you. [MOVE John | Lounge]"']
+  message:
+    handler: send_message
+    params:
+      speaker_channel_check: true   # false = anyone can make the bot post in ANY channel it can see
+      max_length: 1800
+    permissions: []
+    cooldown_s: 10
+    description: "Post a text message in a text channel, written by you. Pick the channel from the list when nobody names one; if none fits, say so aloud instead. No square brackets inside the text."
+    examples: ['"Alright, I will write it down for you. [MESSAGE #general | Once upon a time...]"']
+  dm:
+    handler: send_dm
+    params:
+      template: "{text}"            # may also use {sender} (who asked) and {bot} (your name)
+      max_length: 500
+    permissions: []
+    cooldown_s: 30
+    description: "Send a private message to a person. No square brackets inside the text."
+    examples: ['"I will tell him myself. [DM John | Your turn to pick the game.]"']
+  join:
+    handler: bot_join
+    defer: true
+    permissions: []
+    description: "Move yourself to another voice channel (no argument: the channel of the person speaking, which is probably where you already are)."
+  leave:
+    handler: bot_leave
+    defer: true
+    permissions: []
+    description: "Leave the voice conversation completely. Use it only when you really want to go."
