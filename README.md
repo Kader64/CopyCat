@@ -2,6 +2,8 @@
 
 A Discord voice bot that lives in your voice channel as a **character** (default: CopyCat). It listens, answers out loud in the character's cloned voice when it hears its name, and can *act* on the server while it talks. The character is a person, not a tool: you ask, **it** decides.
 
+If you need a moderator bot, check out [EveBot](https://github.com/Kader64/EveBot).
+
 Everything about a character (persona, voice, wake words, description) lives in its own folder, separate from the code. One bot instance = one active character for all servers.
 
 ## Requirements
