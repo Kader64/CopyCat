@@ -87,7 +87,7 @@ class CommandsConfig(_Section):
     max_clear_messages: int = Field(50, ge=1, le=100)    # messages it may delete from a channel at once
     history_max_messages: int = Field(20, ge=1, le=100)  # messages it may read from a channel at once
     history_reads_per_reply: int = Field(2, ge=1, le=5)  # channel readings in ONE reply (each costs one more LLM call)
-    max_wait_s: float = Field(15.0, ge=1, le=120)        # WAIT: longest pause, and the total pause in ONE reply
+    max_wait_s: float = Field(60.0, ge=1, le=600)        # WAIT: longest pause, and the total pause in ONE reply
     # Gate 2. Gate 1 always runs: the character is told what the speaker may ask for and decides itself.
     # true: additionally refuse at execution time when the speaker lacks the permission (logged).
     enforce_speaker_permissions: bool = False

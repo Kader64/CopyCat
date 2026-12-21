@@ -45,8 +45,10 @@ class VoiceRequestPipeline:
         actions_block = await self.commands.actions_prompt(ctx) if ctx else None
         system = build_system_prompt(character, actions_block)
         cfg = self.commands.cfg
+        user_msg = req.message()
         runner = ActionRunner(self.commands, ctx, state)
         runner.start()
+        handed_over = False
         try:
             result = await self.replier.reply(
                 req, system, character.voice_id, memory.history(), open_stream, runner, state,
@@ -54,9 +56,22 @@ class VoiceRequestPipeline:
                 max_actions=cfg.max_actions_per_reply, data_actions=self.commands.data_action_names,
                 max_reads=cfg.history_reads_per_reply,
             )
-            await runner.drain()
+            if result.ok:
+                remembered = state.text()
+                memory.add_turn(user_msg, ChatMessage.from_assistant(remembered))
+
+                async def corrected() -> None:
+                    """Late actions may have failed or been cancelled: what is remembered must match what happened."""
+                    text = state.text()
+                    if text != remembered and memory.update_assistant(user_msg, ChatMessage.from_assistant(text)):
+                        await memory.save()
+
+                if ctx is not None and runner.pending:
+                    # The character has finished speaking. Listening resumes now; the rest (after a WAIT, join, leave)
+                    # carries on in the background.
+                    self.commands.background.adopt(runner, ctx.guild.id, corrected)
+                    handed_over = True
         finally:
-            await runner.stop()
-        if result.ok:
-            memory.add_turn(req.message(), ChatMessage.from_assistant(state.text()))
+            if not handed_over:
+                await runner.stop()
         return result

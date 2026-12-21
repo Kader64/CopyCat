@@ -186,7 +186,6 @@ class GuildVoiceSession:
         character = self.bot.characters.active
         memory = self.bot.active_memory(self.guild.id)
         state = ReplyState()
-        deferred = req.context.deferred if req.context is not None else []
         task = asyncio.create_task(
             self.bot.voice_pipeline.run(req, character, memory, self._open_stream, state),
             name="reply",
@@ -233,17 +232,6 @@ class GuildVoiceSession:
             if not self._held:
                 self.receiver.resume()
             log.debug("Listening again")
-            if deferred:
-                asyncio.create_task(self._run_deferred(deferred), name="deferred-actions")
-
-    async def _run_deferred(self, deferred: list) -> None:
-        """join / leave actions: only now that the reply is over and the memory is saved."""
-        await asyncio.sleep(0.3)
-        for _, action in sorted(deferred, key=lambda item: item[0]):
-            try:
-                await action()
-            except Exception:
-                log.exception("Deferred action failed")
 
     def status(self) -> dict[str, Any]:
         return {

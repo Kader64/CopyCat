@@ -45,8 +45,9 @@ you have finished speaking.{extra}
 action did not happen. React to it naturally if it matters, and never write such notes yourself."""
 
 _WAIT = """
-- [WAIT seconds] holds back the actions that come after it, your speech goes on. Use it when someone wants something done \
-later ("in ten seconds") or to space things out."""
+- [WAIT seconds] holds back the actions that come after it. It does NOT delay your speech: whatever you say after it is spoken \
+at once, and you can keep talking with people while those actions are still waiting. So put the waiting actions at the END of \
+your reply. Example: "Ten seconds of silence for you, Sam. [MUTE Sam] [WAIT 10] [UNMUTE Sam]\""""
 
 _READING = """
 - Reading is different: after a read tag you receive the messages and continue speaking from there, so write it at the point \

@@ -17,6 +17,7 @@ from copycat.commands.models import CommandContext, Outcome
 from copycat.commands.people import PeopleDirectory
 from copycat.commands.registry import CommandRegistry
 from copycat.commands.resolver import MemberResolver
+from copycat.commands.runner import BackgroundActions
 from copycat.commands.spec import CommandsFile, load_commands_file
 from copycat.config import CommandsConfig
 
@@ -41,6 +42,7 @@ class CommandSystem:
         self.command_executor = CommandExecutor(self.commands, self.resolver, cfg.protected_user_ids)
         self.action_executor = CommandExecutor(self.actions, self.resolver, cfg.protected_user_ids,
                                                enforce_speaker=cfg.enforce_speaker_permissions)
+        self.background = BackgroundActions()   # actions that carry on after the character stopped speaking
         self.bot: commands.Bot | None = None
 
     @property

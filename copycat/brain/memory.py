@@ -31,6 +31,14 @@ class ConversationMemory:
     def add_turn(self, user: ChatMessage, assistant: ChatMessage) -> None:
         self._turns.append((user, assistant))
 
+    def update_assistant(self, user: ChatMessage, assistant: ChatMessage) -> bool:
+        """Replaces the answer of a stored turn (found by its user message), e.g. when a delayed action failed."""
+        for i in range(len(self._turns) - 1, -1, -1):
+            if self._turns[i][0] is user:
+                self._turns[i] = (user, assistant)
+                return True
+        return False
+
     def clear(self) -> None:
         self._turns.clear()
 

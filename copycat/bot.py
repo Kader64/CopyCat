@@ -201,6 +201,8 @@ class CopyCat(commands.Bot):
         log.info("Shutting down...")
         if self._loading_task:
             self._loading_task.cancel()
+        if dropped := await self.command_system.background.cancel_all():
+            log.warning("Closing: %d run(s) of delayed actions were dropped", dropped)
         await self.voice_manager.leave_all()
         await self.llm.close()
         await self.tts.close()

@@ -80,8 +80,11 @@ class StopHandler(CommandHandler):
     name = "bot_stop"
 
     async def run(self, call: HandlerCall) -> Outcome:
-        session = _bot(call).voice_manager.get(call.ctx.guild.id)
-        if session is not None and session.interrupt(call.ctx.actor.display_name):
+        bot, guild_id, by = _bot(call), call.ctx.guild.id, call.ctx.actor.display_name
+        session = bot.voice_manager.get(guild_id)
+        speaking = session is not None and session.interrupt(by)
+        waiting = bot.command_system.background.cancel(guild_id, by)   # delayed actions (after a WAIT) too
+        if speaking or waiting:
             return Outcome.ok(say(call, "stopped"))
         return Outcome.failed(say(call, "nothing_to_stop"))
 

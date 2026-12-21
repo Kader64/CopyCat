@@ -58,10 +58,8 @@ The character is a person: it acts **by its own decision**, whether someone aske
 | people in voice | `mute`, `unmute`, `deafen`, `undeafen`, `kick` (out of voice), `move` (to another voice channel; never into one the person cannot see or join). They work on **anybody on the server who is in some voice channel**, not only in the bot's channel; the model is told who is where |
 | writing | `message` (post in a text channel), `dm`, `read_history` (read the latest messages of a channel) |
 | channels | `create_text`, `create_voice`, `create_category`; `rename_channel`, `set_topic`, `set_limit`, `delete_channel`, `clear_messages` (the last five work **only on channels the bot created itself**) |
-| timing | `wait` (holds back the actions after it for some seconds; the speech goes on, the bot stays deaf until it is done, `!stop` cancels it) |
+| timing | `wait` (holds back the actions after it for some seconds, e.g. mute, wait 10, unmute; the speech is not delayed) |
 | itself | `join` (move to another voice channel), `leave` |
-
-How it works: the model writes tags inside its reply (`Out you go. [KICK John] Next!`). Tags are never spoken; each one fires exactly when playback reaches that point. Several tags run one after another; a failing one never stops the rest, and the bot stays in character instead of reporting errors (it only remembers what did not happen). `join` and `leave` always run after it has finished speaking. `read_history` is the exception: the model stops there, the channel is read, and the model continues its reply knowing the messages (one more LLM call per reading).
 
 **Permissions, two gates.**
 1. *Gate 1 (always on):* the model is told which actions the speaker normally has the permission for and which not, and which channels the speaker cannot see. It decides by itself: it may refuse a request, or do something anyway on its own initiative.
@@ -69,7 +67,7 @@ How it works: the model writes tags inside its reply (`Out you go. [KICK John] N
 
 Rules that always apply, whatever the gates: the bot renames, deletes and cleans **only channels it created** (tracked in `data/owned_channels.json`), and a person is never moved into a channel they cannot see or join. Text commands (`!clone`, `!clear`, ...) are issued by people and always check their permissions.
 
-**Limits against spam** (`commands:` in `config/config.yaml`): `max_actions_per_reply` (5), `max_created_channels` (10 per server), `max_clear_messages` (50), `history_max_messages` (20), `history_reads_per_reply` (2), `max_wait_s` (15). The model is told all of these limits, and who is where, with every request.
+**Limits against spam** (`commands:` in `config/config.yaml`): `max_actions_per_reply` (5), `max_created_channels` (10 per server), `max_clear_messages` (50), `history_max_messages` (20), `history_reads_per_reply` (2), `max_wait_s` (60). The model is told all of these limits, and who is where, with every request.
 
 ## Characters
 
