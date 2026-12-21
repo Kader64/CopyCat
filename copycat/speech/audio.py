@@ -2,10 +2,6 @@
 
 from __future__ import annotations
 
-import os
-import wave
-from pathlib import Path
-
 import numpy as np
 import soxr
 
@@ -67,44 +63,3 @@ def error_sound() -> bytes:
     freq = np.linspace(440, 220, t.size)
     tone = 0.3 * np.sin(2 * np.pi * np.cumsum(freq) / _RATE) * np.exp(-t * 5)
     return to_discord_pcm(float_to_pcm16(tone.astype(np.float32)), _RATE)
-
-
-# ---------------------------------------------------------------- WAV files
-
-def read_wav(path: Path) -> tuple[np.ndarray, int]:
-    """16-bit PCM WAV (any rate, mono or stereo) -> (mono int16 samples, sample rate)."""
-    with wave.open(str(path), "rb") as wav:
-        if wav.getsampwidth() != 2:
-            raise ValueError("only 16-bit PCM WAV is supported")
-        rate, channels = wav.getframerate(), wav.getnchannels()
-        samples = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2")
-    if channels > 1:
-        samples = samples.reshape(-1, channels).mean(axis=1).astype(np.int16)
-    return samples, rate
-
-
-def decode_wav(path: Path, volume: float = 1.0) -> bytes:
-    """WAV file -> 48 kHz stereo int16 bytes ready for the Discord mixer."""
-    samples, rate = read_wav(path)
-    if volume != 1.0:
-        samples = np.clip(samples * volume, -32768, 32767).astype(np.int16)
-    return to_discord_pcm(samples, rate)
-
-
-def trim_silence(samples: np.ndarray, rate: int, level: int = 300, pad_ms: int = 60) -> np.ndarray:
-    loud = np.flatnonzero(np.abs(samples) > level)
-    if loud.size == 0:
-        return samples
-    pad = rate * pad_ms // 1000
-    return samples[max(loud[0] - pad, 0): loud[-1] + pad]
-
-
-def write_wav(path: Path, samples: np.ndarray, rate: int) -> None:
-    """Atomic: a crash can never leave a half-written file behind."""
-    tmp = path.with_suffix(".tmp")
-    with wave.open(str(tmp), "wb") as wav:
-        wav.setnchannels(1)
-        wav.setsampwidth(2)
-        wav.setframerate(rate)
-        wav.writeframes(samples.astype("<i2").tobytes())
-    os.replace(tmp, path)

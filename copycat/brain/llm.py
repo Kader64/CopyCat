@@ -74,6 +74,8 @@ class NIMClient:
         self._health = {m: ModelHealth() for m in cfg.all_models}
         self._current = cfg.primary_model
         self._lock = asyncio.Lock()
+        self._rejected_fields: dict[str, set[str]] = {}   # request fields a model refused (auto-detected)
+        self._warned_reasoning: set[str] = set()
 
     async def start(self) -> None:
         self._client = httpx.AsyncClient(
@@ -127,14 +129,14 @@ class NIMClient:
                         self._current = m
                         break
 
-    async def stream(self, messages: list[ChatMessage]) -> AsyncIterator[str]:
+    async def stream(self, messages: list[ChatMessage], *, max_tokens: int | None = None) -> AsyncIterator[str]:
         """Yield text deltas, retrying and falling back until the first token arrives."""
         last: Exception | None = None
         for model in self._model_order():
             for attempt in range(self.cfg.max_retries_per_model + 1):
                 started = False
                 try:
-                    async with aclosing(self._stream_once(model, messages)) as events:
+                    async with aclosing(self._stream_once(model, messages, max_tokens=max_tokens)) as events:
                         async for item in events:
                             if not started:
                                 started = True
@@ -158,25 +160,42 @@ class NIMClient:
             await self._record_failure(model, last or RuntimeError("unknown"))
         raise AllModelsFailed(f"All NIM models failed. Last error: {last}")
 
-    async def complete(self, messages: list[ChatMessage]) -> str:
+    async def complete(self, messages: list[ChatMessage], *, max_tokens: int | None = None) -> str:
         """The whole answer as one string (for short background jobs, not for the voice path)."""
-        return "".join([delta async for delta in self.stream(messages)])
+        return "".join([delta async for delta in self.stream(messages, max_tokens=max_tokens)])
+
+    def _extra_body(self, model: str) -> dict:
+        extra = {**self.cfg.extra_body, **self.cfg.model_extra_body.get(model, {})}
+        for field in self._rejected_fields.get(model, ()):
+            extra.pop(field, None)
+        return extra
 
     async def _stream_once(self, model: str, messages: list[ChatMessage], *, max_tokens: int | None = None) -> AsyncIterator[str]:
+        limit = max_tokens or self.cfg.max_tokens
+        extra = self._extra_body(model)
         payload = {
             "model": model,
             "messages": [m.to_openai() for m in messages],
-            "max_tokens": max_tokens or self.cfg.max_tokens,
+            "max_tokens": limit,
             "temperature": self.cfg.temperature,
             "top_p": self.cfg.top_p,
             "stream": True,
-            "chat_template_kwargs": {"enable_thinking": False},
-     }
+            **extra,
+        }
         first = True
+        reasoning_chars = 0
         try:
             async with self._client.stream("POST", "/chat/completions", json=payload) as resp:
                 if resp.status_code >= 400:
                     body = (await resp.aread()).decode("utf-8", "replace")[:300]
+                    if resp.status_code in (400, 422):
+                        # A model that does not know one of the extra fields: drop it for this model and try again.
+                        rejected = [k for k in extra if k in body or (k == "chat_template_kwargs" and "enable_thinking" in body)]
+                        if rejected:
+                            self._rejected_fields.setdefault(model, set()).update(rejected)
+                            log.warning("%s rejected the request field(s) %s; they are left out for this model from now on",
+                                        model, ", ".join(rejected))
+                            raise NIMError(f"HTTP {resp.status_code}: {body}", retryable=True)
                     raise NIMError(f"HTTP {resp.status_code}: {body}", retryable=resp.status_code in _RETRYABLE_STATUS)
                 lines = resp.aiter_lines()
                 while True:
@@ -196,11 +215,22 @@ class NIMClient:
                     if data == "[DONE]":
                         break
                     try:
-                        delta = (json.loads(data).get("choices") or [{}])[0].get("delta") or {}
+                        choice = (json.loads(data).get("choices") or [{}])[0]
                     except ValueError:
                         continue
+                    delta = choice.get("delta") or {}
+                    reasoning_chars += len(delta.get("reasoning_content") or delta.get("reasoning") or "")
+                    if choice.get("finish_reason") == "length":
+                        log.warning("%s: the reply was CUT OFF at max_tokens=%d%s. Raise ai.max_tokens or switch the model's "
+                                    "reasoning off (ai.extra_body / ai.model_extra_body).", model, limit,
+                                    f" after {reasoning_chars} chars of hidden reasoning" if reasoning_chars else "")
                     if delta.get("content"):
                         first = False
                         yield delta["content"]
+            if reasoning_chars and model not in self._warned_reasoning:
+                self._warned_reasoning.add(model)
+                log.warning("%s spent %d characters on hidden reasoning before answering: slow replies and a risk of cut-off "
+                            "answers. Switch it off with ai.extra_body / ai.model_extra_body, or prefer a non-reasoning model.",
+                            model, reasoning_chars)
         except httpx.HTTPError as e:
             raise NIMError(f"{type(e).__name__}: {e}") from e

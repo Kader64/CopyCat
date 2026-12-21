@@ -14,7 +14,6 @@ from copycat.characters.replies import REPLY_KEYS
 
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
-DEFAULT_FILLERS = ["Hmm...", "Let me think...", "Mm, one moment..."]
 LANGUAGE_NAMES = {"en": "English", "de": "German", "fr": "French", "es": "Spanish", "it": "Italian",
                   "pt": "Portuguese", "ja": "Japanese", "ko": "Korean", "ru": "Russian", "zh": "Chinese"}
 
@@ -39,7 +38,6 @@ class CharacterSpec(BaseModel):
     persona: str = "persona.md"
     voice: VoiceSpec = Field(default_factory=VoiceSpec)
     status_text: str | None = None                           # "Listening to ..." (default: “Name”)
-    fillers: list[str] = Field(default_factory=lambda: list(DEFAULT_FILLERS))  # [] = none
 
 
 def format_line(template: str, **fmt: object) -> str:
@@ -64,7 +62,6 @@ class Character:
     voice_id: str                       # voice name for the TTS server, e.g. "clone:evelynn"
     wake_words: list[str]
     replies: dict[str, list[str]] = field(default_factory=dict)   # chat lines written by the LLM (text only)
-    fillers: list[bytes] = field(default_factory=list)            # decoded audio, ready to play
     degraded_voice: bool = False        # cloning fell back to the speaker-only mode
 
     @property

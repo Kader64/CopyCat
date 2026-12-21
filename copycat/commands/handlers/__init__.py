@@ -27,7 +27,7 @@ class Arg:
     # channel: a text channel; owned_channel: a channel the bot created itself (any type)
     kind: Literal["member", "text", "channel", "voice_channel", "category", "owned_channel"]
     description: str
-    scope: Scope = "voice"   # members only, see MemberResolver.pool
+    scope: Scope = "guild"   # members only, see MemberResolver.pool
     required: bool = True
 
 
@@ -86,4 +86,4 @@ def register_handler(cls: type[CommandHandler]) -> type[CommandHandler]:
 
 
 # Importing the modules registers their handlers.
-from copycat.commands.handlers import bot_control, channels, members  # noqa: E402,F401
+from copycat.commands.handlers import bot_control, channels, flow, members  # noqa: E402,F401

@@ -3,9 +3,10 @@
 The tag stays out of the speech. Its position tells the program when the action should happen: the
 playback fires it exactly when the words before the tag have been played.
 
-Grammar: ``[NAME args]`` with NAME in capitals (letters and ``_``); several arguments are separated
-by ``|``. Anything else in square brackets is ordinary text. Tags with an unknown NAME are swallowed
-(so the model can never make the bot read one aloud) and logged.
+Grammar: ``[NAME args]``, several arguments separated by ``|``. NAME is written in capitals; a model that
+forgets the capitals is forgiven when the name is a known action (``[kick John]``). Unknown capitalised
+names are swallowed (so the model can never make the bot read one aloud) and logged; any other bracket
+is ordinary text.
 """
 
 from __future__ import annotations
@@ -19,7 +20,8 @@ log = logging.getLogger(__name__)
 MAX_TAG_CHARS = 2200      # a message to a channel can be long; anything longer is not a tag
 MAX_NAME_CHARS = 16
 _UPPER = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
-_NAME_CHARS = _UPPER | {"_"}
+_LETTERS = _UPPER | frozenset("abcdefghijklmnopqrstuvwxyz")
+_NAME_CHARS = _LETTERS | {"_"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,6 +43,9 @@ class TagStreamParser:
         self._allowed = frozenset(allowed)   # lowercase names
         self._buf = ""
 
+    def _is_tag_name(self, raw: str) -> bool:
+        return raw.isupper() or raw.lower() in self._allowed
+
     def feed(self, delta: str) -> list[str | ActionTag]:
         self._buf += delta
         out: list[str | ActionTag] = []
@@ -56,7 +61,7 @@ class TagStreamParser:
             buf = self._buf                      # starts with "["
             if len(buf) < 2:
                 break                            # wait: could still become a tag
-            if buf[1] not in _UPPER:
+            if buf[1] not in _LETTERS:
                 out.append("[")
                 self._buf = buf[1:]
                 continue
@@ -65,7 +70,7 @@ class TagStreamParser:
                 j += 1
             if j == len(buf):
                 break                            # the name may still continue
-            if j > MAX_NAME_CHARS or buf[j] not in " ]":
+            if j > MAX_NAME_CHARS or buf[j] not in " ]" or not self._is_tag_name(buf[1:j]):
                 out.append("[")                  # e.g. "[Nick]" or "[OKAY," - plain text
                 self._buf = buf[1:]
                 continue
@@ -85,9 +90,11 @@ class TagStreamParser:
         return out
 
     def finish(self) -> list[str]:
-        """Text held back at the end of the stream; an unfinished tag is dropped."""
+        """Text held back at the end of the stream; an unfinished tag is dropped (never run, never spoken)."""
         rest, self._buf = self._buf, ""
-        if rest.startswith("[") and len(rest) > 1 and rest[1] in _UPPER:
-            log.warning("Unterminated action tag dropped: %r", rest[:80])
-            return []
+        if rest.startswith("[") and len(rest) > 1 and rest[1] in _LETTERS:
+            name = "".join(ch for ch in rest[1:MAX_NAME_CHARS + 2].split(" ")[0] if ch in _NAME_CHARS)
+            if name and self._is_tag_name(name):
+                log.warning("Unterminated action tag dropped (the reply was cut off?): %r", rest[:80])
+                return []
         return [rest] if rest else []

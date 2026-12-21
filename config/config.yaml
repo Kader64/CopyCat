@@ -14,8 +14,6 @@ limits:
 characters:
   dir: characters                  # one folder per character (see README)
   default: copycat                 # active character on the very first start (falls back to another one if it cannot load)
-  filler_after_ms: 0            # short "thinking" sound if the reply has not started by then (0 = off)
-  filler_volume: 0.8
 
 commands:
   commands_file: config/commands.yaml
@@ -30,6 +28,7 @@ commands:
   max_clear_messages: 50           # messages it may delete from a channel it created, at once (max 100)
   history_max_messages: 20         # messages it may read from a channel at once (max 100)
   history_reads_per_reply: 2       # channel readings in ONE reply (each one costs one more LLM call)
+  max_wait_s: 15                   # WAIT action: longest pause, and the total pause in ONE reply
   # Gate 2 (this switch):refuse at execution when the speaker lacks the permission (logged). Off = the character's own decision is final, e.g. it may mute someone on its own initiative.
   enforce_speaker_permissions: false
 
@@ -69,19 +68,23 @@ tts:
 
 ai:
   nim_base_url: "https://integrate.api.nvidia.com/v1"
-  primary_model: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
+  primary_model: "qwen/qwen4-35b-a3b"
   fallback_models:
     - "nvidia/nemotron-3-ultra-550b-a55b"
-    - "nvidia/nemotron-3.5-lightning-30b-a3b"
-    - "qwen/qwen4-35b-a3b"
+    - "nemotron-3-nano-omni-30b-a3b-reasoning"
   max_tokens: 1024
+
+  extra_body:
+    chat_template_kwargs: {enable_thinking: false}
+
   temperature: 0.8
   top_p: 0.9
   request_timeout_s: 30.0
   first_token_timeout_s: 8.0
   max_retries_per_model: 2
   retry_backoff_base_s: 1.0
-  conversation_turns: 15           # remembered exchanges per character per server
+  conversation_turns: 15
 
 logging:
   level: INFO
+

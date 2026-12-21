@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import random
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -177,10 +176,6 @@ class GuildVoiceSession:
     async def _open_stream(self) -> SpeechStream:
         return self.playback.open_speech()
 
-    def _play_filler(self, character: Character) -> None:
-        if character.fillers:
-            self.playback.play_effect(random.choice(character.fillers))
-
     async def _respond(self, req: ReplyRequest) -> None:
         log.info("Request from %s: %r", req.username, req.text)
         # Deaf from here on: audio is dropped before the VAD and every half-finished or queued utterance is lost.
@@ -192,13 +187,8 @@ class GuildVoiceSession:
         memory = self.bot.active_memory(self.guild.id)
         state = ReplyState()
         deferred = req.context.deferred if req.context is not None else []
-        filler = None
-        delay_ms = self.bot.settings.characters.filler_after_ms
-        if character.fillers and delay_ms > 0:
-            filler = asyncio.get_running_loop().call_later(delay_ms / 1000, self._play_filler, character)
         task = asyncio.create_task(
-            self.bot.voice_pipeline.run(req, character, memory, self._open_stream, state,
-                                        on_first_audio=filler.cancel if filler else None),
+            self.bot.voice_pipeline.run(req, character, memory, self._open_stream, state),
             name="reply",
         )
         self._reply_task = task
@@ -235,8 +225,6 @@ class GuildVoiceSession:
                 self.playback.stop_speech()
                 self.playback.play_effect(self._error)
         finally:
-            if filler:
-                filler.cancel()
             self._reply_task = None
             # The reply has been played to the end (or failed): start listening from scratch.
             self._drain_utterances()

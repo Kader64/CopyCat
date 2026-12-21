@@ -1,7 +1,7 @@
 # CopyCat: commands and actions, and who may use them. Independent of the character.
 #
-# permissions:  Discord permissions a PERSON needs ([] = anyone). The values below are the correct
-#               ones for each action; you should not need to change them.
+# permissions:  Discord permissions a PERSON needs for this ([] = anyone). The values below are the correct
+#               ones for each action
 # owner_only:   only the bot owner (Discord application owner or discord.owner_ids).
 # enabled:      false removes it completely.
 #
@@ -76,7 +76,7 @@ actions:
   move:
     handler: move_member
     permissions: [move_members]
-    description: "Move a person to another voice channel (only to one they can see and join)."
+    description: "Move a person who is in some voice channel to another voice channel (only to one they can see and join)."
     examples:
       - '"You two are too loud for this room. [MOVE John | Lounge] Go and be loud there."'
 
@@ -85,7 +85,7 @@ actions:
     handler: send_message
     params: {max_length: 1800}
     permissions: []
-    description: "Post a text message in a text channel, written by you. Pick the channel from the list when nobody names one; if none fits, say so aloud instead. Only the person's real access to the channel matters, see the list."
+    description: "Post a text message in a text channel, written by you. Use it when someone wants something written down, or when the text is too long to say aloud; answer ordinary questions aloud instead. Pick the channel from the list when nobody names one; if none fits, say so aloud."
     examples:
       - '"Alright, I will write it down for you. [MESSAGE #general | Once upon a time...]"'
   dm:
@@ -144,7 +144,15 @@ actions:
     examples:
       - '"Let us pretend that never happened. [CLEAR_MESSAGES movie-night | 5]"'
 
-  # ---- bot itself
+  # ---- timing
+  wait:
+    handler: wait
+    permissions: []
+    description: "Hold back the actions that come after this tag for the given number of seconds. Your speech goes on meanwhile."
+    examples:
+      - '"Fine, in five seconds you are out. [WAIT 5] [KICK John] Goodbye."'
+
+  # ---- yourself
   join:
     handler: bot_join
     defer: true

@@ -67,8 +67,6 @@ class CharactersConfig(_Section):
 
     dir: Path = Path("characters")
     default: str = "copycat"          # active character on the very first start
-    filler_after_ms: int = Field(1500, ge=0)   # "thinking" filler if no audio after this long (0 = off)
-    filler_volume: float = Field(0.8, ge=0, le=1)
 
 
 class CommandsConfig(_Section):
@@ -89,6 +87,7 @@ class CommandsConfig(_Section):
     max_clear_messages: int = Field(50, ge=1, le=100)    # messages it may delete from a channel at once
     history_max_messages: int = Field(20, ge=1, le=100)  # messages it may read from a channel at once
     history_reads_per_reply: int = Field(2, ge=1, le=5)  # channel readings in ONE reply (each costs one more LLM call)
+    max_wait_s: float = Field(15.0, ge=1, le=120)        # WAIT: longest pause, and the total pause in ONE reply
     # Gate 2. Gate 1 always runs: the character is told what the speaker may ask for and decides itself.
     # true: additionally refuse at execution time when the speaker lacks the permission (logged).
     enforce_speaker_permissions: bool = False
@@ -153,6 +152,12 @@ class AIConfig(_Section):
         default_factory=lambda: ["google/gemma-3-12b-it", "z-ai/glm-5.3-flash"]
     )
     max_tokens: int = Field(1024, ge=16)
+    # Extra fields merged into EVERY chat request. The default switches hidden reasoning off: for a live voice bot
+    # it only costs seconds of silence and can use up max_tokens before any visible word (empty or cut-off replies).
+    # A model that rejects a field is detected automatically and gets it left out from then on.
+    extra_body: dict[str, Any] = Field(default_factory=lambda: {"chat_template_kwargs": {"enable_thinking": False}})
+    # Per-model overrides of extra_body (top-level keys), e.g. {"some/model": {"chat_template_kwargs": {"enable_thinking": true}}}
+    model_extra_body: dict[str, dict[str, Any]] = Field(default_factory=dict)
     temperature: float = Field(0.8, ge=0, le=2)
     top_p: float = Field(0.9, gt=0, le=1)
     request_timeout_s: float = Field(30.0, gt=0)

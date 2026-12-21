@@ -98,7 +98,6 @@ class Replier:
         sink: ActionSink,
         state: ReplyState,
         allowed_actions: Collection[str] = (),
-        on_first_audio: Callable[[], None] | None = None,
         max_actions: int = 5,
         data_actions: Collection[str] = (),
         max_reads: int = 2,
@@ -197,8 +196,6 @@ class Replier:
                         if stream is None:
                             stream = await open_stream()
                             marks["first_audio"] = time.monotonic()
-                            if on_first_audio:
-                                on_first_audio()
                         stream.enqueue(pcm)
                     tail = resampler.feed(np.zeros(0, dtype=np.int16), last=True)
                     if stream is not None:

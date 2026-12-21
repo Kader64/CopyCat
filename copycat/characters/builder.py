@@ -4,9 +4,8 @@
   2. voice     TTS voice profile written to ``data/tts_profiles/<id>/``; a test synthesis proves it works.
                If a full clone fails, it is retried in the speaker-only mode; if that fails too the
                character is unavailable (and the bot keeps the previous one).
-  3. fillers   short "thinking" sounds rendered with the character's voice
-  4. replies   chat lines for the text commands (!join, !stop, ...), written by the LLM from the persona and
-               regenerated when it changes. Text only: the only thing voiced in advance are the fillers.
+  3. replies   chat lines for the text commands (!join, !stop, ...), written by the LLM from the persona and
+               regenerated when it changes. Text only: nothing is voiced in advance.
                Set ``"locked": true`` in ``data/characters/<id>/replies.json`` to edit the lines by hand:
                a locked file is never regenerated or overwritten.
 
@@ -34,7 +33,6 @@ from copycat.brain.text import strip_think
 from copycat.characters.models import ID_RE, LANGUAGE_NAMES, Character, CharacterSpec, valid_template
 from copycat.characters.replies import REPLY_KEYS
 from copycat.config import CharactersConfig, TTSConfig
-from copycat.speech.audio import decode_wav, trim_silence, write_wav
 from copycat.speech.tts import TTSClient, TTSError
 
 log = logging.getLogger(__name__)
@@ -95,12 +93,11 @@ class CharacterBuilder:
         generated = self.cache_dir / cid
         spec, persona, wake_words, ref = self._step_files(folder)
         voice_id, voice_hash, degraded = await self._step_voice(cid, spec, ref, generated)
-        fillers = await self._step_fillers(cid, spec, voice_id, f"{voice_hash}|{int(degraded or spec.voice.speaker_only)}", generated)
         replies = await self._step_replies(cid, spec, persona, generated)
         _write_atomic(generated / "build.json", json.dumps({"voice_hash": voice_hash, "speaker_only_fallback": degraded}))
-        log.info("[%s] ready: voice %s%s, %d filler(s), %d reply set(s)", cid, voice_id,
-                 " (speaker-only)" if degraded else "", len(fillers), len(replies))
-        return Character(cid, spec, folder, persona, voice_id, wake_words, replies, fillers, degraded)
+        log.info("[%s] ready: voice %s%s, chat lines for %d situation(s)", cid, voice_id,
+                 " (speaker-only)" if degraded else "", len(replies))
+        return Character(cid, spec, folder, persona, voice_id, wake_words, replies, degraded)
 
     # ------------------------------------------------------------------ 1. files
 
@@ -134,7 +131,7 @@ class CharacterBuilder:
             if seconds > 30:
                 log.warning("[%s] voice sample is %.0fs long; 5-15 s clones better and runs faster", cid, seconds)
         wake_words = [w.strip().lower() for w in spec.wake_words if w.strip()] or [spec.name.lower()]
-        log.info("[%s] 1/4 files ok (wake words: %s, language: %s)", cid, ", ".join(wake_words), spec.language)
+        log.info("[%s] 1/3 files ok (wake words: %s, language: %s)", cid, ", ".join(wake_words), spec.language)
         return spec, persona, wake_words, ref
 
     # ------------------------------------------------------------------ 2. voice
@@ -185,43 +182,8 @@ class CharacterBuilder:
         if not ok:
             raise CharacterError("the voice cannot be synthesized (see `docker compose logs tts`); check the sample and transcript")
         degraded = speaker_only and not spec.voice.speaker_only
-        log.info("[%s] 2/4 voice profile ready (%s%s)", cid, voice_id, ", speaker-only fallback" if degraded else "")
+        log.info("[%s] 2/3 voice profile ready (%s%s)", cid, voice_id, ", speaker-only fallback" if degraded else "")
         return voice_id, voice_hash, degraded
-
-    # ------------------------------------------------------------------ 3. fillers
-
-    async def _step_fillers(self, cid: str, spec: CharacterSpec, voice_id: str, voice_key: str, generated: Path) -> list[bytes]:
-        folder = generated / "fillers"
-        wanted = {
-            f"{_sha(voice_key, voice_id, self.tts_cfg.model, self.tts_cfg.speed, self.tts_cfg.sample_rate, text)[:10]}.wav": text
-            for text in spec.fillers if text.strip()
-        }
-        clips: list[bytes] = []
-        rendered = 0
-        for name, text in wanted.items():
-            path = folder / name
-            if not path.is_file():
-                try:
-                    chunks = [c async for c in self.tts.stream(text, voice_id)]
-                    if not chunks:
-                        raise TTSError("no audio")
-                    folder.mkdir(parents=True, exist_ok=True)
-                    write_wav(path, trim_silence(np.concatenate(chunks), self.tts_cfg.sample_rate), self.tts_cfg.sample_rate)
-                    rendered += 1
-                except TTSError as e:
-                    log.warning("[%s] filler %r not rendered: %s", cid, text, e)
-                    continue
-            try:
-                clips.append(decode_wav(path, self.cfg.filler_volume))
-            except (OSError, ValueError, EOFError, wave.Error) as e:
-                log.warning("[%s] filler %s is unreadable (%s); it will be rendered again next start", cid, name, e)
-                path.unlink(missing_ok=True)
-        if folder.is_dir():
-            for stale in folder.glob("*.wav"):
-                if stale.name not in wanted:
-                    stale.unlink()
-        log.info("[%s] 3/4 fillers: %d ready (%d rendered now)", cid, len(clips), rendered)
-        return clips
 
     # ------------------------------------------------------------------ 4. replies
 
@@ -231,7 +193,7 @@ class CharacterBuilder:
         cache = _read_json(generated / "replies.json")
         if cache.get("locked") is True:
             lines = self._clean_lines(cid, cache.get("lines"))
-            log.info("[%s] 4/4 chat lines: %d of %d situations from replies.json (locked, not regenerated)", cid, len(lines), len(keys))
+            log.info("[%s] 3/3 chat lines: %d of %d situations from replies.json (locked, not regenerated)", cid, len(lines), len(keys))
             return lines
         if cache.get("hash") == digest and isinstance(cache.get("lines"), dict):
             lines, source = cache["lines"], "cache"
@@ -244,7 +206,7 @@ class CharacterBuilder:
             else:
                 source = "defaults"
                 log.warning("[%s] no chat lines generated; neutral defaults are used until the next start", cid)
-        log.info("[%s] 4/4 chat lines: %d of %d situations from %s", cid, len(lines), len(keys), source)
+        log.info("[%s] 3/3 chat lines: %d of %d situations from %s", cid, len(lines), len(keys), source)
         return lines
 
     @staticmethod

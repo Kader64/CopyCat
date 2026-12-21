@@ -31,7 +31,7 @@ Restarts are manual: `docker compose restart copycat`.
 | “CopyCat” (alone) | Activation sound, your next sentence is the request (6 s window) |
 | anything without the wake word | ignored |
 
-While the bot answers it does not listen. A slow reply plays a short “thinking” sound first. Cut a reply short with `!stop`: it is not remembered, only that you interrupted.
+While the bot answers it does not listen. Cut a reply short with `!stop`: it is not remembered, only that you interrupted.
 
 Ask for things naturally: *“Eve, mute Johnny”*, *“write us your story in #general”*, *“you are bad today, leave”*. The character may agree, refuse, tease or bargain, and you may try to talk it round.
 
@@ -55,9 +55,10 @@ The character is a person: it acts **by its own decision**, whether someone aske
 
 | Group | Actions |
 |---|---|
-| people in voice | `mute`, `unmute`, `deafen`, `undeafen`, `kick` (out of voice), `move` (to another voice channel; never into one the person cannot see or join) |
+| people in voice | `mute`, `unmute`, `deafen`, `undeafen`, `kick` (out of voice), `move` (to another voice channel; never into one the person cannot see or join). They work on **anybody on the server who is in some voice channel**, not only in the bot's channel; the model is told who is where |
 | writing | `message` (post in a text channel), `dm`, `read_history` (read the latest messages of a channel) |
 | channels | `create_text`, `create_voice`, `create_category`; `rename_channel`, `set_topic`, `set_limit`, `delete_channel`, `clear_messages` (the last five work **only on channels the bot created itself**) |
+| timing | `wait` (holds back the actions after it for some seconds; the speech goes on, the bot stays deaf until it is done, `!stop` cancels it) |
 | itself | `join` (move to another voice channel), `leave` |
 
 How it works: the model writes tags inside its reply (`Out you go. [KICK John] Next!`). Tags are never spoken; each one fires exactly when playback reaches that point. Several tags run one after another; a failing one never stops the rest, and the bot stays in character instead of reporting errors (it only remembers what did not happen). `join` and `leave` always run after it has finished speaking. `read_history` is the exception: the model stops there, the channel is read, and the model continues its reply knowing the messages (one more LLM call per reading).
@@ -68,7 +69,7 @@ How it works: the model writes tags inside its reply (`Out you go. [KICK John] N
 
 Rules that always apply, whatever the gates: the bot renames, deletes and cleans **only channels it created** (tracked in `data/owned_channels.json`), and a person is never moved into a channel they cannot see or join. Text commands (`!clone`, `!clear`, ...) are issued by people and always check their permissions.
 
-**Limits against spam** (`commands:` in `config/config.yaml`): `max_actions_per_reply` (5), `max_created_channels` (10 per server), `max_clear_messages` (50), `history_max_messages` (20), `history_reads_per_reply` (2).
+**Limits against spam** (`commands:` in `config/config.yaml`): `max_actions_per_reply` (5), `max_created_channels` (10 per server), `max_clear_messages` (50), `history_max_messages` (20), `history_reads_per_reply` (2), `max_wait_s` (15). The model is told all of these limits, and who is where, with every request.
 
 ## Characters
 
@@ -76,7 +77,7 @@ Rules that always apply, whatever the gates: the bot renames, deletes and cleans
 
 | File | |
 |---|---|
-| `character.yaml` | name, description, wake words, language, voice sample + transcript, optional fillers |
+| `character.yaml` | name, description, wake words, language, voice sample + transcript |
 | `persona.md` | who the character is (the shared speaking rules and the actions come from the code) |
 | `reference.wav` | 5-15 s of one speaker, no music |
 
@@ -88,8 +89,7 @@ While a character is active, the bot's **status** shows its name (*Listening to 
 
 1. **files**: `character.yaml`, persona and voice sample are validated.
 2. **voice**: a TTS profile is written to `data/tts_profiles/<id>/` and a test synthesis proves it works. If full cloning fails it retries in speaker-only mode; if that fails too the character is marked unavailable and the bot keeps the previous one.
-3. **fillers**: a few short “thinking” sounds are rendered in the character's voice.
-4. **replies**: the chat lines for the text commands (`!join`, `!stop`, ...), always written by the LLM from the persona and regenerated when the persona, name, description or language change. Text only: nothing is voiced in advance except the fillers. To edit them by hand, set `"locked": true` in `data/characters/<id>/replies.json`: a locked file is never regenerated or overwritten (situations you delete fall back to neutral defaults).
+3. **replies**: the chat lines for the text commands (`!join`, `!stop`, ...), always written by the LLM from the persona and regenerated when the persona, name, description or language change. Text only: nothing is voiced in advance. To edit them by hand, set `"locked": true` in `data/characters/<id>/replies.json`: a locked file is never regenerated or overwritten (situations you delete fall back to neutral defaults).
 
 Results are cached in `data/characters/<id>/`: the voice part depends only on the sample, transcript and TTS settings, the chat lines only on the persona. Switching characters deletes nothing. `!clone` is instant: the bot shows *cloning...* (busy), stops listening for a moment, then everything (voice, persona, wake words, replies and the status) follows the new character.
 
@@ -102,10 +102,19 @@ One file per server and character: `data/memory/<server id>/<character id>.json`
 All in [`config/`](config/): `config.yaml` (commented), `commands.yaml`, `people.yaml`. Any value can be overridden by an environment variable or `.env` as `SECTION_KEY`, e.g. `STT_MODEL=small`, `LIMITS_MAX_VOICE_SESSIONS=1`. Notable:
 
 - `limits.max_voice_sessions`: voice sessions at once over **all** servers (default 1, `-1` = no limit). While one is active the bot cannot join another server.
-- `characters.filler_after_ms`: delay before the “thinking” sound (0 = off).
 - `discord.require_admin`: refuse `!join` where the bot is not Administrator.
 - `commands.enforce_speaker_permissions`: gate 2 of the permission model (default `false`, see above).
-- `commands.max_actions_per_reply`, `max_created_channels`, `max_clear_messages`, `history_max_messages`, `history_reads_per_reply`: limits for the bot.
+- `ai.extra_body` / `ai.model_extra_body`: extra request fields per model (reasoning switch), see *Choosing the LLM*.
+- `commands.max_actions_per_reply`, `max_created_channels`, `max_clear_messages`, `history_max_messages`, `history_reads_per_reply`, `max_wait_s`: limits for the bot.
+
+## Choosing the LLM
+
+Replies are produced by NVIDIA NIM models: `ai.primary_model` and `ai.fallback_models` (the first that works is used). For a live voice conversation **hidden reasoning is switched off** by default (`ai.extra_body: {chat_template_kwargs: {enable_thinking: false}}`): it only adds seconds of silence and can use up `max_tokens` before the first visible word, which gives empty or cut-off replies. The trade-off is that small reasoning models are less precise without it (for example at writing action tags). What helps:
+
+- Prefer a good **non-reasoning instruct** model as `primary_model`; keep reasoning models as fallbacks.
+- Let one model think anyway: `ai.model_extra_body: {"some/model": {chat_template_kwargs: {enable_thinking: true}}}` and raise `ai.max_tokens` (2048+). Expect slower replies.
+- A model that rejects an extra field is detected on the first 400/422 and the field is dropped for it automatically.
+- The log warns when a reply was **cut off at `max_tokens`** and when a model **spent tokens on hidden reasoning**; both name the setting to change. A tag cut off mid-way is dropped, never spoken or executed.
 
 ## Changing the TTS model
 

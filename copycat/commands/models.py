@@ -66,3 +66,4 @@ class CommandContext:
     channel: discord.abc.Messageable | None = None         # text channel of the command (text source)
     # Actions that must wait until the bot has finished speaking (join / leave): (priority, coroutine factory).
     deferred: list[tuple[int, Callable[[], Awaitable[object]]]] = field(default_factory=list)
+    scratch: dict[str, float] = field(default_factory=dict)   # per-reply bookkeeping (e.g. total time waited)
