@@ -174,13 +174,16 @@ class CopyCat(commands.Bot):
     async def on_ready(self) -> None:
         log.info("Logged in | user=%r guilds=%d", str(self.user), len(self.guilds))
         self.command_system.report_unresolved(self.guilds)
+        for guild in self.guilds:
+            if not guild.unavailable:
+                self.owned_channels.prune(guild)
         if self.settings.discord.require_admin:
             for guild in self.guilds:
                 if not guild.me.guild_permissions.administrator:
                     log.warning("No Administrator permission, !join is refused there (grant it or set "
                                 "discord.require_admin: false) | guild=%r", guild.name)
-        if not self.fully_ready.is_set():
-            await self._set_presence()
+        # Also after a reconnect: a new gateway session starts with the "Loading..." status of the constructor.
+        await self._set_presence()
 
     async def on_voice_state_update(self, member, before, after) -> None:
         await self.voice_manager.on_voice_state_update(member, before, after)

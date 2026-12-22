@@ -20,6 +20,7 @@ class ConversationMemory:
     def __init__(self, max_turns: int, path: Path):
         self.path = Path(path)
         self._turns: deque[tuple[ChatMessage, ChatMessage]] = deque(maxlen=max_turns)
+        self._save_lock = asyncio.Lock()   # a reply and late background actions may save at the same time
         self._load()
 
     def history(self) -> list[ChatMessage]:
@@ -60,23 +61,26 @@ class ConversationMemory:
         except (OSError, ValueError, KeyError, TypeError) as e:
             log.warning("Unreadable memory file ignored | path=%s error=%r", self.path, str(e))
 
-    def _save_sync(self) -> None:
-        data = {"turns": [
+    def _dump(self) -> str:
+        return json.dumps({"turns": [
             {"user": {"user_id": u.user_id, "username": u.username, "content": u.content,
                       "at": u.at, "break_s": u.break_s},
              "assistant": {"content": a.content}}
             for u, a in self._turns
-        ]}
+        ]}, ensure_ascii=False)
+
+    def _write(self, text: str) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        tmp.write_text(text, encoding="utf-8")
         os.replace(tmp, self.path)
 
     async def save(self) -> None:
-        try:
-            await asyncio.to_thread(self._save_sync)
-        except OSError as e:
-            log.warning("Saving memory failed | error=%r", str(e))
+        async with self._save_lock:
+            try:
+                await asyncio.to_thread(self._write, self._dump())   # dumped here: the turns may change meanwhile
+            except OSError as e:
+                log.warning("Saving memory failed | error=%r", str(e))
 
 
 class MemoryStore:

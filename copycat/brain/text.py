@@ -32,6 +32,7 @@ def safe_name(text: str, limit: int = 32) -> str:
 def clean_for_tts(text: str) -> str:
     text = _LEADING_BRACKET_RE.sub("", text)  # a stray "[Name]:" prefix must never be read aloud
     text = _URL_RE.sub("", text)
+    text = text.replace("**", "")  # bold is emphasis: only the marks go, before *stage directions* are cut out
     text = _ACTION_RE.sub("", text)
     text = _MD_RE.sub("", text)
     text = _EMOJI_RE.sub("", text)

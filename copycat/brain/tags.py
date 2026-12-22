@@ -70,7 +70,7 @@ class TagStreamParser:
                 j += 1
             if j == len(buf):
                 break                            # the name may still continue
-            if j > MAX_NAME_CHARS or buf[j] not in " ]" or not self._is_tag_name(buf[1:j]):
+            if buf[j] not in " ]" or not self._is_tag_name(buf[1:j]):
                 out.append("[")                  # e.g. "[Nick]" or "[OKAY," - plain text
                 self._buf = buf[1:]
                 continue

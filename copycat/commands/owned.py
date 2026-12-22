@@ -44,6 +44,14 @@ class OwnedChannels:
             ids.discard(channel.id)
             self._save()
 
+    def prune(self, guild: discord.Guild) -> None:
+        """Forgets channels that were deleted while the bot was offline: they would count towards the limit forever."""
+        ids = self._by_guild.get(str(guild.id), set())
+        if gone := {i for i in ids if guild.get_channel(i) is None}:
+            ids -= gone
+            self._save()
+            log.info("Deleted channels forgotten | guild=%r count=%d", guild.name, len(gone))
+
     def _save(self) -> None:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)

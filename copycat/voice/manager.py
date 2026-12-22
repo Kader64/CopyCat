@@ -98,6 +98,8 @@ class VoiceManager:
             if after.channel is None and guild.id in self.sessions:
                 log.info("Bot disconnected from voice | guild=%r", guild.name)
                 await self.leave(guild.id)
+            elif after.channel is not None:   # somebody moved the bot: other people are around it now
+                self._check_empty(guild.id)
             return
         if guild.id in self.sessions:
             self._check_empty(guild.id)
@@ -108,10 +110,10 @@ class VoiceManager:
         if not session or minutes <= 0:
             return
         humans = [m for m in getattr(session.vc.channel, "members", []) if not m.bot]
-        timer = self._empty_timers.pop(guild_id, None)
-        if timer:
-            timer.cancel()
-        if not humans:
+        if humans:
+            if timer := self._empty_timers.pop(guild_id, None):
+                timer.cancel()
+        elif guild_id not in self._empty_timers:   # a running timer goes on, whatever happens in other channels
             self._empty_timers[guild_id] = asyncio.create_task(self._auto_leave(guild_id, minutes * 60))
 
     async def _auto_leave(self, guild_id: int, delay: float) -> None:
