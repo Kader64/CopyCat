@@ -41,6 +41,7 @@ class SpeechStream(Protocol):
     def enqueue(self, pcm: bytes) -> None: ...
     def finish(self) -> None: ...
     def cue(self, callback: Callable[[], None]) -> None: ...
+    def pauses(self) -> tuple[int, int]: ...
     async def wait_done(self) -> None: ...
 
 
@@ -198,13 +199,16 @@ class Replier:
                     state.add_text(item)
                     gen_s, audio_s = time.monotonic() - t0, samples / self.tts.cfg.sample_rate
                     if audio_s:
-                        log.info("TTS done | audio_s=%.1f took_s=%.1f rtf=%.2f slower_than_realtime=%s", audio_s, gen_s,
+                        log.info("TTS done | chars=%d audio_s=%.1f took_s=%.1f rtf=%.2f slower_than_realtime=%s", len(text), audio_s, gen_s,
                                  gen_s / audio_s, "yes" if gen_s > audio_s else "no")
                 except TTSError as e:
                     log.error("TTS failed | text=%r error=%r", text[:60], str(e))
             if stream is not None:
                 stream.finish()
                 await stream.wait_done()
+                count, silent_ms = stream.pauses()
+                if count:
+                    log.warning("Speech had pauses, audio was not ready in time | pauses=%d silent_ms=%d", count, silent_ms)
 
         failure: Exception | None = None
         try:

@@ -1,8 +1,8 @@
 """The chat lines every character needs (answers of the text commands) and how they are written.
 
 Each key has a neutral default (used when nothing else exists), a hint for the LLM describing the
-situation, and the placeholders a line must keep. Lines in ``character.yaml`` always win over
-generated ones.
+situation, and the placeholders a line must keep. To write the lines by hand, lock ``replies.json``
+(see ``builder.py``).
 """
 
 from __future__ import annotations

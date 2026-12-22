@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 import discord
 
+from copycat.brain.text import safe_name
 from copycat.commands.handlers import (
     Arg,
     CommandHandler,
@@ -88,7 +89,7 @@ class StopHandler(CommandHandler):
     name = "bot_stop"
 
     async def run(self, call: HandlerCall) -> Outcome:
-        bot, guild_id, by = _bot(call), call.ctx.guild.id, call.ctx.actor.display_name
+        bot, guild_id, by = _bot(call), call.ctx.guild.id, safe_name(call.ctx.actor.display_name) or "unknown"
         session = bot.voice_manager.get(guild_id)
         speaking = session is not None and session.interrupt(by)
         waiting = bot.command_system.background.cancel(guild_id, by)   # delayed actions (after a WAIT) too

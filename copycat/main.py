@@ -39,7 +39,12 @@ async def run(settings: Settings) -> None:
 
 
 def main() -> int:
-    settings = Settings.load()
+    setup_logging("INFO")
+    try:
+        settings = Settings.load()
+    except ValueError as e:
+        log.error("Configuration invalid | error=%r", str(e))
+        return 2
     setup_logging(settings.logging.level)
     try:
         settings.validate_for_run()

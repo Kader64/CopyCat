@@ -1,7 +1,7 @@
 """Wake word detection on the transcript.
 
-The wake word may appear anywhere in the text. Short words ("eve") must match exactly, longer ones
-("evelynn") are matched fuzzily, also when Whisper splits them in two ("Eve Lynn").
+The wake word may appear anywhere in the text. Short words ("kitty") must match exactly, longer ones
+("copycat") are matched fuzzily, also when Whisper splits them in two ("copy cat").
 """
 
 from __future__ import annotations

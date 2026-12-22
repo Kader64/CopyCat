@@ -4,7 +4,7 @@ At startup the primary model is checked with a tiny request; only if it does not
 tried, and so on. The first that works is selected and stays selected. A request goes to the selected model;
 if that one is unavailable, the next in the list answers and becomes the selected one. The client never goes
 back by itself: that is what ``!model`` (``select``) is for.
-A stream can only fall back before its first visible token.
+If the connection breaks in the middle of an answer, the rest is asked for once, from another model if there is one.
 """
 
 from __future__ import annotations
@@ -21,7 +21,8 @@ from typing import Literal
 
 import httpx
 
-from copycat.brain.prompt import USER_MESSAGE
+from copycat.brain.prompt import CONTINUE, USER_MESSAGE
+from copycat.brain.text import safe_name
 from copycat.config import AIConfig
 
 log = logging.getLogger(__name__)
@@ -45,7 +46,8 @@ class ChatMessage:
 
     @classmethod
     def from_user(cls, user_id: int, username: str, content: str) -> ChatMessage:
-        return cls("user", content, user_id, username)
+        # Nicknames are user-controlled: brackets or line breaks could pass for another speaker or an instruction.
+        return cls("user", content, user_id, safe_name(username) or "unknown")
 
     @classmethod
     def from_assistant(cls, content: str) -> ChatMessage:
@@ -156,25 +158,29 @@ class NIMClient:
         for model in self._order():
             attempt = 0
             while True:
-                started, t0 = False, time.monotonic()
+                said, t0 = "", time.monotonic()
                 try:
                     async with aclosing(self._stream_once(model, messages, max_tokens)) as events:
                         first = await self._first_text(events, thinking_timeout_s or self.cfg.thinking_timeout_s)
-                        started = True
                         # Not if someone used !model in the meantime: a manual choice wins.
                         if selected_failed and self._current == selected:
                             self._select(model, "fallback")
+                        said = first
                         yield first
                         async for item in events:
                             if item:
+                                said += item
                                 yield item
                     return
                 except _FieldRejected:
                     continue   # ends: every round removes at least one field
                 except NIMError as e:
                     last = e
-                    if started:
-                        log.error("Stream broke mid-answer | model=%s error=%r", model, str(e))
+                    if said:
+                        log.warning("Reply broke off, asking for the rest | model=%s chars=%d error=%r", model, len(said), str(e)[:200])
+                        async with aclosing(self._rest(model, messages, said, max_tokens)) as rest:
+                            async for item in rest:
+                                yield item
                         return
                     log.warning("Model request failed | model=%s attempt=%d after_ms=%.0f error=%r",
                                 model, attempt + 1, (time.monotonic() - t0) * 1000, str(e)[:200])
@@ -186,6 +192,27 @@ class NIMClient:
                         selected_failed = e.unavailable
                     break
         raise AllModelsFailed(f"All NIM models failed. Last error: {last}")
+
+    async def _rest(self, broken: str, messages: list[ChatMessage], said: str, max_tokens: int | None) -> AsyncIterator[str]:
+        """The rest of an answer that broke off. The selected model stays selected; the broken one is asked last."""
+        messages = [*messages, ChatMessage.from_assistant(said.rstrip()), ChatMessage("user", CONTINUE)]
+        in_tag = said.rfind("[") > said.rfind("]")
+        for model in sorted(self._order(), key=lambda m: m == broken):
+            begun = False
+            try:
+                async with aclosing(self._stream_once(model, messages, max_tokens)) as events:
+                    first = await self._first_text(events, self.cfg.thinking_timeout_s)
+                    begun = True
+                    yield first if in_tag or said[-1].isspace() or not first[0].isalnum() else " " + first
+                    async for item in events:
+                        yield item
+                log.info("Reply completed | model=%s", model)
+                return
+            except NIMError as e:
+                log.warning("Completing the reply failed | model=%s error=%r", model, str(e)[:200])
+                if begun:
+                    break
+        log.error("Reply stays cut off | chars=%d", len(said))
 
     async def _first_text(self, events: AsyncIterator[str], thinking_timeout_s: float) -> str:
         """Waits for the first visible token. A model that is thinking is alive and gets more time."""
@@ -233,7 +260,7 @@ class NIMClient:
             "stream": True,
             **extra,
         }
-        reasoning_chars = 0
+        reasoning_chars, complete = 0, False
         try:
             async with self._client.stream("POST", "/chat/completions", json=payload) as resp:
                 if resp.status_code >= 400:
@@ -244,21 +271,28 @@ class NIMClient:
                         continue
                     data = line[5:].strip()
                     if data == "[DONE]":
+                        complete = True
                         break
                     try:
-                        choice = (json.loads(data).get("choices") or [{}])[0]
+                        event = json.loads(data)
                     except ValueError:
                         continue
+                    if error := event.get("error"):
+                        raise NIMError(f"error in the stream: {error}", retryable=True)
+                    choice = (event.get("choices") or [{}])[0]
                     delta = choice.get("delta") or {}
                     if reasoning := delta.get("reasoning_content") or delta.get("reasoning"):
                         if not reasoning_chars:
                             yield ""
                         reasoning_chars += len(reasoning)
+                    complete = complete or bool(choice.get("finish_reason"))
                     if choice.get("finish_reason") == "length":
                         log.warning("Reply cut off at max_tokens; raise ai.max_tokens | "
                                     "model=%s max_tokens=%d reasoning_chars=%d", model, limit, reasoning_chars)
                     if delta.get("content"):
                         yield delta["content"]
+                if not complete:   # without this check the reply would just stop in the middle of a sentence
+                    raise NIMError("the stream ended early", retryable=True)
         except httpx.TimeoutException as e:
             raise NIMError(f"{type(e).__name__}: {e}") from e
         except httpx.HTTPError as e:

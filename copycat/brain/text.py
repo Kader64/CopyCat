@@ -16,7 +16,7 @@ _LEADING_BRACKET_RE = re.compile(r"^\s*\[[^\]\n]{1,40}\]\s*:?\s*")
 _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL)
 _NAME_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f\[\]{}<>`\"|]+")
 _SENTENCE_END = re.compile(r"(?<=[.!?…])\s+|\n+")
-_ABBREV = ("mr.", "mrs.", "ms.", "dr.", "prof.", "st.", "vs.", "etc.", "e.g.", "i.e.", "no.")
+_ABBREV = frozenset({"mr.", "mrs.", "ms.", "dr.", "prof.", "st.", "vs.", "etc.", "e.g.", "i.e."})
 
 
 def strip_think(text: str) -> str:
@@ -109,18 +109,20 @@ class SentenceSplitter:
     def _drain(self, final: bool) -> list[str]:
         out: list[str] = []
         while True:
-            pieces = _SENTENCE_END.split(self._buf, maxsplit=1)
-            if len(pieces) < 2:
-                break
-            head, rest = pieces
-            if head.rstrip().lower().endswith(_ABBREV) or len(head.strip()) < self._threshold():
-                nxt = _SENTENCE_END.split(rest, maxsplit=1)
-                if len(nxt) < 2:
+            head, merged = "", False
+            for end in _SENTENCE_END.finditer(self._buf):
+                text = self._buf[:end.start()].strip()
+                if text.lower().rpartition(" ")[2] in _ABBREV:
+                    continue             # "Mr. Smith" is not two sentences
+                if merged or len(text) >= self._threshold():
+                    head = text
                     break
-                head, rest = head + " " + nxt[0], nxt[1]
-            out.append(head.strip())
+                merged = True            # too short: take the next sentence along
+            if not head:
+                break
+            out.append(head)
             self._emitted += 1
-            self._buf = rest
+            self._buf = self._buf[end.end():]
         while len(self._buf) > self.max_chars:
             cut = max(self._buf.rfind(",", 0, self.max_chars), self._buf.rfind(" ", 0, self.max_chars))
             if cut <= 0:

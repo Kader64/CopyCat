@@ -39,6 +39,8 @@ class MixerSource(discord.AudioSource):
         self._written = 0    # speech bytes queued since the reply began
         self._consumed = 0   # speech bytes already played
         self._cues: list[tuple[int, Callable[[], None]]] = []  # (position in the speech, callback)
+        self.silent_ms = 0   # pauses inside the current reply because no audio was ready
+        self.pauses = 0
         self.ended = False
 
     @property
@@ -57,6 +59,7 @@ class MixerSource(discord.AudioSource):
             old = self._close_speech() if self._speech_open else None
             self._speech.clear()
             self._written = self._consumed = 0
+            self.pauses = self.silent_ms = 0
             self._cues.clear()
             self._buffering, self._threshold = True, self._prebuffer
             self._speech_open, self._speech_finished, self._on_done = True, False, on_done
@@ -107,6 +110,32 @@ class MixerSource(discord.AudioSource):
         if cb:
             cb()
 
+    def fail(self) -> None:
+        """The player is gone (voice connection lost, playback error): end the reply now instead of waiting for
+        audio that will never play. Actions still tied to the speech happen at once. No effect after a normal end."""
+        with self._lock:
+            if self.ended:
+                return
+            self.ended = True
+            cues, self._cues = [cb for _, cb in self._cues], []
+            self._speech.clear()
+            self._effects.clear()
+            speaking = self._speech_open
+            done_cb = self._close_speech() if speaking else None
+        if speaking:
+            log.warning("Player is gone, the rest of the reply is not heard | pending_actions=%d", len(cues))
+        self._run_callbacks(cues, done_cb)
+
+    @staticmethod
+    def _run_callbacks(cues: list[Callable[[], None]], done_cb: Callable[[], None] | None) -> None:
+        for cue in cues:  # before done_cb: every action is queued before the reply counts as finished
+            try:
+                cue()
+            except Exception:
+                log.exception("Cue callback failed")
+        if done_cb:
+            done_cb()
+
     def read(self) -> bytes:
         done_cb = None
         due: list[Callable[[], None]] = []
@@ -119,6 +148,8 @@ class MixerSource(discord.AudioSource):
                     self._buffering = False
                 if self._buffering:
                     speech = _SILENCE
+                    if self._consumed:
+                        self.silent_ms += 20
                 elif len(self._speech) >= FRAME_BYTES:
                     speech = bytes(self._speech[:FRAME_BYTES])
                     del self._speech[:FRAME_BYTES]
@@ -131,6 +162,8 @@ class MixerSource(discord.AudioSource):
                     # Underrun: wait until a safe amount of audio is buffered again.
                     self._buffering, self._threshold = True, self._rebuffer
                     speech = _SILENCE
+                    self.pauses += 1
+                    self.silent_ms += 20
                 while self._cues and self._cues[0][0] <= self._consumed:
                     due.append(self._cues.pop(0)[1])
                 if self._speech_finished and not self._speech:
@@ -144,13 +177,7 @@ class MixerSource(discord.AudioSource):
                 frame = b""
             else:
                 frame = self._mix(speech, effect)
-        for cue in due:  # before done_cb: every action is queued before the reply counts as finished
-            try:
-                cue()
-            except Exception:
-                log.exception("Cue callback failed")
-        if done_cb:
-            done_cb()
+        self._run_callbacks(due, done_cb)
         return frame
 
     @staticmethod
@@ -179,9 +206,15 @@ class SpeechStream:
         self._source.finish_speech()
 
     def cue(self, callback: Callable[[], None]) -> None:
-        """Run ``callback`` on the event loop at the moment playback reaches this point of the reply."""
+        """Run ``callback`` on the event loop at the moment playback reaches this point of the reply
+        (at once if the player is gone)."""
         loop = self._loop
-        self._source.add_cue(lambda: loop.call_soon_threadsafe(callback))
+        if not self._source.add_cue(lambda: loop.call_soon_threadsafe(callback)):
+            callback()
+
+    def pauses(self) -> tuple[int, int]:
+        """How often the audio ran out during this reply, and for how many ms in total."""
+        return self._source.pauses, self._source.silent_ms
 
     async def wait_done(self) -> None:
         await self._done.wait()
@@ -203,11 +236,18 @@ class AudioPlayback:
 
     def _start(self, source: MixerSource) -> None:
         if not self.vc.is_connected():
+            source.fail()
             return
         if self.vc.is_playing():
             self._stop_player()
         self._source = source
-        self.vc.play(source, after=lambda err: log.error("Playback failed | error=%r", str(err)) if err else None)
+
+        def after(error: Exception | None) -> None:   # called on the player thread, whatever the reason of the end
+            if error:
+                log.error("Playback failed | error=%r", str(error))
+            source.fail()
+
+        self.vc.play(source, after=after)
 
     def _stop_player(self) -> None:
         try:

@@ -1,10 +1,10 @@
 # CopyCat: User-defined character configuration.
-# Everything generated (voice profile, fillers, chat lines) goes to data/ at startup.
+# Everything generated (voice profile, chat lines) goes to data/ at startup.
 
 name: CopyCat
 description: Playful, quick-witted cat who copies anyone's voice and mood, and always has an opinion.
 language: en
-wake_words: [copycat, copykat, copycats, cat, kat]
+wake_words: [copycat, copykat, copycats, kitty, coco]
 persona: persona.md
 
 voice:
@@ -13,4 +13,3 @@ voice:
   # speaker_only: true              # clone the timbre only (no transcript needed, lower fidelity)
 
 # status_text: "“CopyCat”"          # "Listening to ..."
-# fillers: ["Hmm...", "Let me think..."]   # short sounds played when the reply is slow ([] = none)

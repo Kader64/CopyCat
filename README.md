@@ -33,7 +33,7 @@ Restarts are manual: `docker compose restart copycat`.
 
 While the bot answers it does not listen. Cut a reply short with `!stop`: it is not remembered, only that you interrupted.
 
-Ask for things naturally: *“Eve, mute Johnny”*, *“write us your story in #general”*, *“you are bad today, leave”*. The character may agree, refuse, tease or bargain, and you may try to talk it round.
+Ask for things naturally: *“CopyCat, mute Johnny”*, *“write us your story in #general”*, *“you are bad today, leave”*. The character may agree, refuse, tease or bargain, and you may try to talk it round.
 
 ## Commands
 
@@ -68,7 +68,7 @@ The character is a person: it acts **by its own decision**, whether someone aske
 
 Rules that always apply, whatever the gates: the bot renames, deletes and cleans **only channels it created** (tracked in `data/owned_channels.json`), and a person is never moved into a channel they cannot see or join. Text commands (`!clone`, `!clear`, ...) are issued by people and always check their permissions.
 
-**Limits against spam** (`commands:` in `config/config.yaml`): `max_actions_per_reply` (5), `max_created_channels` (10 per server), `max_clear_messages` (50), `history_max_messages` (20), `history_reads_per_reply` (2), `max_wait_s` (60). The model is told all of these limits, and who is where, with every request.
+**Limits against spam** (`commands:` in `config/config.yaml`): `max_actions_per_reply` (30), `max_created_channels` (10 per server), `max_clear_messages` (50), `history_max_messages` (20), `history_reads_per_reply` (2), `max_wait_s` (15). The model is told all of these limits, and who is where, with every request.
 
 ## Characters
 
@@ -82,7 +82,7 @@ Rules that always apply, whatever the gates: the bot renames, deletes and cleans
 
 Adding a character: create the folder with these files and restart the bot. Everything else is generated into `data/`; `characters/` holds only what you write.
 
-While a character is active, the bot's **status** shows its name (*Listening to “Evelynn”*), so everybody knows who it is mimicking. The bot never changes its own name or picture (Discord limits how often that is allowed). `description` is shown in `!clone list` and tells the model who it is.
+While a character is active, the bot's **status** shows its name (*Listening to “CopyCat”*), so everybody knows who it is mimicking. The bot never changes its own name or picture (Discord limits how often that is allowed). `description` is shown in `!clone list` and tells the model who it is.
 
 ### Loading pipeline (at startup, per character, with a log line for each step)
 
@@ -119,6 +119,7 @@ Replies are produced by NVIDIA NIM models: `ai.primary_model` and `ai.fallback_m
 
 - **At startup** `ai.primary_model` is checked. Only if it does not answer, the next one is tried. The first that works is selected.
 - **The selected model stays selected** while it works. If it fails during a request, the next one answers and becomes the selected one. The bot never goes back by itself.
+- **If the connection breaks mid-answer**, the rest is asked for from the next model, so the sentence is finished. The selected model does not change.
 - **`!model list`** shows the models, **`!model 2`** or **`!model qwen`** selects one (bot owner). The model is checked first; if it does not answer, the current one stays. A restart begins with `ai.primary_model` again.
 
 ## Logs
@@ -167,6 +168,11 @@ docker compose down -v                stop and delete downloaded models (memory 
 
 - **“Administrator” refusal on `!join`**: grant the bot Administrator, or set `discord.require_admin: false`.
 - **A character is “unavailable”**: the log says which pipeline step failed (usually the transcript does not match the sample, or the TTS container is not ready).
-- **Slow replies**: watch the `TTS ... RTF` log lines; above 1.0 the TTS is slower than speech. A shorter reference sample and the settings in `tts/qwen3/config.yaml` help.
+- **Slow replies**: watch `rtf=` in the `TTS done` log lines; above 1.0 the TTS is slower than speech. A shorter reference sample and the settings in `tts/qwen3/config.yaml` help.
+- **The voice stops or stutters in the middle of a reply**, look at the log of that reply:
+  - `Reply broke off` / `Reply stays cut off`: the LLM connection broke.
+  - `Reply cut off at max_tokens`: raise `ai.max_tokens`.
+  - `Speech had pauses`: audio was not ready in time. If `TTS done` shows `rtf` near or above 1, the TTS is too slow for the GPU.
+  - `TTS failed`: a sentence was skipped, see `docker compose logs tts`.
 - **Silent / choppy audio**: check `!stats` footer (`opus ok`, `DAVE ...`), raise `audio.speech_prebuffer_ms`.
-- **Nothing happens after the wake word**: `docker compose logs -f copycat`; the `STT` and `Wake word` lines show what was heard.
+- **Nothing happens after the wake word**: `docker compose logs -f copycat`; the `STT done` and `Wake word heard` lines show what was heard.

@@ -20,7 +20,7 @@ TICK_S = 0.05
 IDLE_EVICT_S = 300.0
 
 
-class EveSink(voice_recv.AudioSink):
+class PcmSink(voice_recv.AudioSink):
     """Receives decoded 48 kHz stereo PCM on voice-recv's router thread; downmixes and resamples to 16 kHz.
 
     While ``is_active()`` is false (the bot is answering) incoming audio is discarded immediately."""

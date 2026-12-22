@@ -58,7 +58,7 @@ class Character:
     spec: CharacterSpec
     dir: Path
     persona: str
-    voice_id: str                       # voice name for the TTS server, e.g. "clone:evelynn"
+    voice_id: str                       # voice name for the TTS server, e.g. "clone:copycat"
     wake_words: list[str]
     replies: dict[str, list[str]] = field(default_factory=dict)   # chat lines written by the LLM (text only)
     degraded_voice: bool = False        # cloning fell back to the speaker-only mode

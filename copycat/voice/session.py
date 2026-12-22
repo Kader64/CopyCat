@@ -25,7 +25,7 @@ from copycat.speech.audio import rms
 from copycat.speech.vad import Utterance
 from copycat.speech.wake import WakeWordMatcher
 from copycat.voice.playback import AudioPlayback, SpeechStream
-from copycat.voice.receiver import EveSink, VoiceReceiver
+from copycat.voice.receiver import PcmSink, VoiceReceiver
 
 if TYPE_CHECKING:
     from copycat.bot import CopyCat
@@ -63,7 +63,7 @@ class GuildVoiceSession:
     async def start(self) -> None:
         self.receiver.start()
         self._task = asyncio.create_task(self._run(), name="voice-session")
-        self.vc.listen(EveSink(asyncio.get_running_loop(), self.receiver.on_pcm, self.receiver.is_active))
+        self.vc.listen(PcmSink(asyncio.get_running_loop(), self.receiver.on_pcm, self.receiver.is_active))
         log.info("Voice session started | guild=%r", self.guild.name)
 
     async def stop(self) -> None:

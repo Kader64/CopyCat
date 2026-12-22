@@ -1,1 +1,1 @@
-"""CopyCat: Discord voice bot that lives as a character (default: Evelynn)."""
+"""CopyCat: Discord voice bot that lives as a character (default: CopyCat)."""

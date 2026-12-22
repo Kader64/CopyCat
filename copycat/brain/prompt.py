@@ -13,6 +13,7 @@ One voice request is sent as:
     history   5. previous turns            <- brain/memory.py, with the notes of section 5
     user      6. USER_MESSAGE              <- the text comes from speech recognition
     extra     7. only after a channel was read: the reply so far, then FOLLOW_UP
+              7b. only after the connection broke in the middle of a reply: the reply so far, then CONTINUE
 
 A separate call at startup writes the chat lines of a character (section 8).
 
@@ -177,6 +178,16 @@ CHANNEL_HISTORY = (
 NO_MESSAGES = "(no messages)"
 READ_IMPOSSIBLE = "{tag} could not be done. Carry on in your own words."
 READ_FAILED = "It failed: {reason}. Carry on in your own words."
+
+
+# ====================================================================================================
+# 7b. AFTER A BROKEN CONNECTION (sent by brain/llm.py)
+# ====================================================================================================
+
+CONTINUE = (
+    "(System note, not a person speaking.) Your reply was cut off by a technical problem. "
+    "Continue it exactly where it stopped, in the same style. Write only the rest and do not repeat or mention anything."
+)
 
 
 # ====================================================================================================

@@ -6,6 +6,7 @@ STT_*, TTS_*, AI_*, LOG_*, PATHS_*.
 
 from __future__ import annotations
 
+import difflib
 import json
 import os
 from pathlib import Path
@@ -168,7 +169,7 @@ class AIConfig(_Section):
     connect_timeout_s: float = Field(3.0, gt=0)
     first_token_timeout_s: float = Field(4.0, gt=0)    # no sign of life (thinking counts) by then = next model
     thinking_timeout_s: float = Field(20.0, gt=0)      # a thinking model must begin its answer by then
-    request_timeout_s: float = Field(10.0, gt=0)       # longest silence in the middle of an answer
+    request_timeout_s: float = Field(6.0, gt=0)        # longest silence mid-answer, then the rest is asked for again
     check_timeout_s: float = Field(6.0, gt=0)          # check of one model at startup and by !model
     max_retries_per_model: int = Field(1, ge=0)        # same model again after a quick error, never after a timeout
     retry_backoff_base_s: float = Field(0.5, ge=0)
@@ -238,6 +239,10 @@ class Settings(BaseModel):
         unknown = set(raw) - set(_SECTIONS)
         if unknown:
             raise ValueError(f"{path}: unknown config sections: {sorted(unknown)}")
+        for name, model in _SECTIONS.items():
+            for key in sorted(set(raw.get(name) or {}) - set(model.model_fields)):
+                close = difflib.get_close_matches(key, model.model_fields, n=1)
+                raise ValueError(f"{path}: unknown setting {name}.{key}" + (f", did you mean {close[0]}?" if close else ""))
         return cls(**{name: model(**(raw.get(name) or {})) for name, model in _SECTIONS.items()})
 
     def validate_for_run(self) -> None:

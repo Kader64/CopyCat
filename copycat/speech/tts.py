@@ -40,7 +40,7 @@ class TTSClient:
     async def stream(self, text: str, voice: str) -> AsyncIterator[np.ndarray]:
         """Yield mono int16 chunks at ``cfg.sample_rate`` as the server generates them.
 
-        ``voice`` is a profile of the TTS server, e.g. ``clone:evelynn`` (see ``copycat.characters``)."""
+        ``voice`` is a profile of the TTS server, e.g. ``clone:copycat`` (see ``copycat.characters``)."""
         payload = {
             "model": self.cfg.model,
             "voice": voice,
