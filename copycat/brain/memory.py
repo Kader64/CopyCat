@@ -53,7 +53,7 @@ class ConversationMemory:
                     ChatMessage.from_assistant(a["content"]),
                 ))
         except (OSError, ValueError, KeyError, TypeError) as e:
-            log.warning("Ignoring unreadable memory file %s: %s", self.path, e)
+            log.warning("Unreadable memory file ignored | path=%s error=%r", self.path, str(e))
 
     def _save_sync(self) -> None:
         data = {"turns": [
@@ -70,7 +70,7 @@ class ConversationMemory:
         try:
             await asyncio.to_thread(self._save_sync)
         except OSError as e:
-            log.warning("Cannot persist memory: %s", e)
+            log.warning("Saving memory failed | error=%r", str(e))
 
 
 class MemoryStore:

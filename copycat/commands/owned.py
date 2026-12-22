@@ -51,4 +51,4 @@ class OwnedChannels:
             tmp.write_text(json.dumps({g: sorted(ids) for g, ids in self._by_guild.items()}), encoding="utf-8")
             os.replace(tmp, self.path)
         except OSError as e:
-            log.warning("Cannot persist the list of created channels: %s", e)
+            log.warning("Saving created channels failed | error=%r", str(e))

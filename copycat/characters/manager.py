@@ -29,11 +29,11 @@ class CharacterManager:
         if self.active is None and self.characters:
             self.active = next(iter(self.characters.values()))
         if self.active is None:
-            log.error("No usable character: the bot cannot talk")
+            log.error("No usable character, the bot cannot talk")
             return
         # A fallback is not remembered: once the preferred character loads, it becomes active again by itself.
-        log.info("Active character: %s%s", self.active.name,
-                 "" if self.active.id in (saved, self.cfg.default) else " (fallback: the preferred one is unavailable)")
+        log.info("Active character selected | name=%r fallback=%s", self.active.name,
+                 "no" if self.active.id in (saved, self.cfg.default) else "yes")
 
     def find(self, query: str) -> Character | None:
         q = query.strip().strip('"“”\'').strip().lower()
@@ -61,4 +61,4 @@ class CharacterManager:
             tmp.write_text(json.dumps(state), encoding="utf-8")
             os.replace(tmp, self._state_path)
         except OSError as e:
-            log.warning("Cannot write %s: %s", self._state_path, e)
+            log.warning("Writing state failed | path=%s error=%r", self._state_path, str(e))

@@ -18,6 +18,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 
+from copycat.brain.prompt import READ_FAILED, READ_IMPOSSIBLE
 from copycat.brain.reply_state import ActionSegment, ReplyState
 from copycat.brain.tags import ActionTag
 from copycat.commands.handlers.bot_control import PRIORITY_JOIN, PRIORITY_LEAVE
@@ -57,13 +58,13 @@ class ActionRunner:
         label = tag.render(limit=120)
         if self.ctx is None:
             segment.done, segment.failure = True, "nobody to act for"
-            return f"{label} could not be done. Carry on in your own words."
+            return READ_IMPOSSIBLE.format(tag=label)
         prepared = await self.system.prepare_action(tag, self.ctx)
         outcome = prepared if isinstance(prepared, Outcome) else await self.system.run_prepared(prepared)
         self._finish(tag, segment, outcome)
         if outcome.status is Status.OK:
             return outcome.data or outcome.message
-        return f"It failed: {_plain(outcome.message) or outcome.status.value}. Carry on in your own words."
+        return READ_FAILED.format(reason=_plain(outcome.message) or outcome.status.value)
 
     async def drain(self) -> None:
         await self._queue.join()
@@ -103,7 +104,7 @@ class ActionRunner:
             except asyncio.CancelledError:
                 raise
             except Exception:
-                log.exception("Action %s crashed", tag.name)
+                log.exception("Action crashed | action=%s", tag.name)
                 segment.done, segment.failure = True, "internal error"
             finally:
                 self._busy = False
@@ -120,7 +121,7 @@ class ActionRunner:
         if prepared.cmd.spec.defer:
             priority = PRIORITY_LEAVE if prepared.cmd.handler.name == "bot_leave" else PRIORITY_JOIN
             self.ctx.deferred.append((priority, functools.partial(self._run_deferred, tag, segment, prepared)))
-            log.info("Action %s %r: deferred until the other actions are done", tag.name, tag.args[:60])
+            log.info("Action deferred | action=%s args=%r", tag.name, tag.args[:60])
             return
         self._finish(tag, segment, await self.system.run_prepared(prepared))
 
@@ -131,10 +132,10 @@ class ActionRunner:
     def _finish(tag: ActionTag, segment: ActionSegment, outcome: Outcome) -> None:
         segment.done = True
         if outcome.status is Status.OK:
-            log.info("Action %s %r: ok (%s)", tag.name, tag.args[:60], _plain(outcome.message))
+            log.info("Action ok | action=%s args=%r result=%r", tag.name, tag.args[:60], _plain(outcome.message))
         else:
             segment.failure = _plain(outcome.message) or outcome.status.value
-            log.warning("Action %s %r: %s (%s)", tag.name, tag.args[:60], outcome.status.value, segment.failure)
+            log.warning("Action not done | action=%s args=%r status=%s reason=%r", tag.name, tag.args[:60], outcome.status.value, segment.failure)
 
 
 class BackgroundActions:
@@ -152,7 +153,7 @@ class BackgroundActions:
         runs = self._runs.setdefault(guild_id, {})
         runs[task] = runner
         task.add_done_callback(lambda t: runs.pop(t, None))
-        log.info("Actions still pending after the reply: they continue in the background")
+        log.info("Pending actions continue in the background")
 
     @staticmethod
     async def _tail(runner: ActionRunner, on_done: Callable[[], Awaitable[None]]) -> None:

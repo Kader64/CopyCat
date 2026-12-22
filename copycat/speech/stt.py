@@ -47,7 +47,7 @@ class FasterWhisperSTT:
     def load(self) -> None:
         from faster_whisper import WhisperModel
 
-        log.info("Loading Whisper '%s' (first start downloads the model)", self.cfg.model)
+        log.info("Loading Whisper, first start downloads the model | model=%s", self.cfg.model)
         t0 = time.monotonic()
         self._model = WhisperModel(
             self.cfg.model,
@@ -56,7 +56,7 @@ class FasterWhisperSTT:
             cpu_threads=self.cfg.cpu_threads,
             download_root=str(self.download_dir),
         )
-        log.info("Whisper loaded in %.1fs", time.monotonic() - t0)
+        log.info("Whisper loaded | duration_s=%.1f", time.monotonic() - t0)
 
     def _transcribe(self, pcm: bytes) -> STTResult:
         audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
@@ -92,9 +92,9 @@ class FasterWhisperSTT:
     async def transcribe(self, pcm: bytes) -> STTResult:
         result = await asyncio.get_running_loop().run_in_executor(self._pool, self._transcribe, pcm)
         if result.dropped:
-            log.debug("STT dropped (%s, lang=%s %.2f)", result.dropped, result.language, result.probability)
+            log.debug("STT dropped | reason=%s language=%s probability=%.2f", result.dropped, result.language, result.probability)
         else:
-            log.info("STT %.0fms: %r", result.latency_ms, result.text[:120])
+            log.info("STT done | latency_ms=%.0f text=%r", result.latency_ms, result.text[:120])
         return result
 
     def close(self) -> None:

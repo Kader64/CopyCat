@@ -25,6 +25,7 @@ from typing import Protocol
 import numpy as np
 
 from copycat.brain.llm import ChatMessage, NIMClient
+from copycat.brain.prompt import FOLLOW_UP
 from copycat.brain.reply_state import ActionSegment, ReplyState
 from copycat.brain.tags import ActionTag, TagStreamParser
 from copycat.brain.text import SentenceSplitter, ThinkFilter, clean_for_tts
@@ -78,12 +79,6 @@ class _Dropped:   # an action over the limit: never executed, remembered as not 
     reason: str
 
 
-_FOLLOW_UP = (
-    "(System note, not a person speaking.) Result of your {tag}:\n{result}\n"
-    "Continue your reply exactly where you stopped. Do not repeat what you already said."
-)
-
-
 class Replier:
     def __init__(self, llm: NIMClient, tts: TTSClient):
         self.llm, self.tts = llm, tts
@@ -128,7 +123,7 @@ class Replier:
                                 await queue.put(s)
                             seen += 1
                             if seen > max_actions:
-                                log.warning("Action %s dropped: more than %d actions in one reply", piece.name, max_actions)
+                                log.warning("Action dropped, too many in one reply | action=%s limit=%d", piece.name, max_actions)
                                 await queue.put(_Dropped(piece, f"too many actions in one reply (limit {max_actions})"))
                                 continue
                             if piece.name in data_actions:
@@ -161,7 +156,7 @@ class Replier:
                     reads += 1
                     note = await sink.fetch(pending, segment)    # runs while the first part is being spoken
                     messages.append(ChatMessage.from_assistant("".join(written).strip()))
-                    messages.append(ChatMessage("user", _FOLLOW_UP.format(tag=pending.render(limit=120), result=note)))
+                    messages.append(ChatMessage("user", FOLLOW_UP.format(tag=pending.render(limit=120), result=note)))
             finally:
                 await queue.put(None)
 
@@ -203,10 +198,10 @@ class Replier:
                     state.add_text(item)
                     gen_s, audio_s = time.monotonic() - t0, samples / self.tts.cfg.sample_rate
                     if audio_s:
-                        log.info("TTS %.1fs audio in %.1fs (RTF %.2f)%s", audio_s, gen_s, gen_s / audio_s,
-                                 " - SLOWER THAN REAL TIME" if gen_s > audio_s else "")
+                        log.info("TTS done | audio_s=%.1f took_s=%.1f rtf=%.2f slower_than_realtime=%s", audio_s, gen_s,
+                                 gen_s / audio_s, "yes" if gen_s > audio_s else "no")
                 except TTSError as e:
-                    log.error("TTS failed for %r: %s", text[:60], e)
+                    log.error("TTS failed | text=%r error=%r", text[:60], str(e))
             if stream is not None:
                 stream.finish()
                 await stream.wait_done()
@@ -219,13 +214,12 @@ class Replier:
         except* Exception as eg:
             failure = eg.exceptions[0]
         if failure is not None:
-            log.error("Reply failed: %s", failure)
             return ReplyResult(False, error=str(failure))
 
         if not state.has_content:
             return ReplyResult(False, error="no audio produced")
         if "first_audio" in marks:
-            log.info("Reply ok: first audio %.0fms after end of speech, llm first token %.0fms",
+            log.info("Reply ok | first_audio_ms=%.0f llm_first_token_ms=%.0f",
                      (marks["first_audio"] - req.started) * 1000,
                      (marks.get("llm_first_token", req.started) - req.started) * 1000)
         return ReplyResult(True, text=state.text())

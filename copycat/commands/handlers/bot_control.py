@@ -1,4 +1,4 @@
-"""Handlers that control the bot itself: join/leave, stats, memory, character, stop."""
+"""Handlers that control the bot itself: join/leave, stats, memory, character, model, stop."""
 
 from __future__ import annotations
 
@@ -9,7 +9,13 @@ from typing import TYPE_CHECKING
 
 import discord
 
-from copycat.commands.handlers import Arg, CommandHandler, HandlerCall, register_handler, say
+from copycat.commands.handlers import (
+    Arg,
+    CommandHandler,
+    HandlerCall,
+    register_handler,
+    say,
+)
 from copycat.commands.models import CommandContext, Outcome
 
 if TYPE_CHECKING:
@@ -35,7 +41,9 @@ class JoinHandler(CommandHandler):
     arguments = (Arg("channel", "voice_channel", "Voice channel to go to (default: the speaker's channel)", required=False),)
 
     async def run(self, call: HandlerCall) -> Outcome:
-        from copycat.voice.manager import VoiceBusyError  # lazy: voice dependencies are not needed to load commands
+        from copycat.voice.manager import (
+            VoiceBusyError,  # lazy: voice dependencies are not needed to load commands
+        )
 
         bot, ctx = _bot(call), call.ctx
         if not bot.fully_ready.is_set() or bot.switching:
@@ -141,6 +149,36 @@ class CloneHandler(CommandHandler):
             embed.add_field(name=f"{cid} — unavailable", value=reason.splitlines()[0][:200], inline=False)
         embed.set_footer(text=f"{bot.settings.discord.command_prefix}clone <name>")
         return embed
+
+
+@register_handler
+class ModelHandler(CommandHandler):
+    """``!model <number or part of the name>`` selects the LLM, ``!model list`` shows them. Affects every server."""
+
+    name = "bot_model"
+    arguments = (Arg("name", "text", "Number or part of the model name, or `list`", required=False),)
+
+    async def run(self, call: HandlerCall) -> Outcome:
+        llm = _bot(call).llm
+        query = call.args.get("name", "list").strip("\"' ").lower()
+        if query in ("", "list"):
+            return Outcome.ok("\n".join(f"{i}. `{m}`{' ◀ active' if m == llm.current_model else ''}"
+                                        for i, m in enumerate(llm.models, 1)))
+        if query.isdecimal():
+            found = [m for i, m in enumerate(llm.models, 1) if i == int(query)]
+        else:
+            found = [m for m in llm.models if m.lower() == query] or [m for m in llm.models if query in m.lower()]
+        if len(found) != 1:
+            problem = "matches several models" if found else "matches no model"
+            return Outcome.failed(f"“{query}” {problem}. Use a number from `list`.")
+        model, previous = found[0], llm.current_model
+        if model == previous:
+            return Outcome.ok(f"`{model}` is already active.")
+        async with _typing(call.ctx):
+            problem = await llm.select(model)
+        if problem is not None:
+            return Outcome.failed(f"`{model}` does not work ({problem[:150]}). Staying with `{llm.current_model}`.")
+        return Outcome.ok(f"Model changed: `{previous}` → `{model}`.")
 
 
 @register_handler

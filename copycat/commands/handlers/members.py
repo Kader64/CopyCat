@@ -8,7 +8,13 @@ from typing import Self
 import discord
 from pydantic import Field, field_validator, model_validator
 
-from copycat.commands.handlers import Arg, CommandHandler, HandlerCall, HandlerParams, register_handler
+from copycat.commands.handlers import (
+    Arg,
+    CommandHandler,
+    HandlerCall,
+    HandlerParams,
+    register_handler,
+)
 from copycat.commands.models import CommandContext, Outcome
 
 _NO_MENTIONS = discord.AllowedMentions.none()

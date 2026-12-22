@@ -12,7 +12,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from copycat.characters.replies import REPLY_KEYS
 
-
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 LANGUAGE_NAMES = {"en": "English", "de": "German", "fr": "French", "es": "Spanish", "it": "Italian",
                   "pt": "Portuguese", "ja": "Japanese", "ko": "Korean", "ru": "Russian", "zh": "Chinese"}

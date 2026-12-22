@@ -18,8 +18,8 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from copycat.brain.llm import ChatMessage
-from copycat.brain.reply_state import ReplyState
 from copycat.brain.replier import ReplyRequest, ReplyResult
+from copycat.brain.reply_state import ReplyState
 from copycat.speech import audio
 from copycat.speech.audio import rms
 from copycat.speech.vad import Utterance
@@ -64,7 +64,7 @@ class GuildVoiceSession:
         self.receiver.start()
         self._task = asyncio.create_task(self._run(), name="voice-session")
         self.vc.listen(EveSink(asyncio.get_running_loop(), self.receiver.on_pcm, self.receiver.is_active))
-        log.info("Voice session started in %s", self.guild.name)
+        log.info("Voice session started | guild=%r", self.guild.name)
 
     async def stop(self) -> None:
         if self._stopped:
@@ -79,11 +79,11 @@ class GuildVoiceSession:
             if self.vc.is_listening():
                 self.vc.stop_listening()
         except Exception:
-            log.exception("stop_listening failed")
+            log.exception("Stopping the listener failed")
         self.playback.stop()
         await self.receiver.stop()
         await self.bot.active_memory(self.guild.id).save()
-        log.info("Voice session stopped in %s", self.guild.name)
+        log.info("Voice session stopped | guild=%r", self.guild.name)
 
     # ------------------------------------------------------------------ control from outside
 
@@ -153,7 +153,7 @@ class GuildVoiceSession:
             return None
         match = self.matcher.match(result.text)
         if match.matched:
-            log.info("Wake word %r from %s: %r", match.token, utt.username, result.text)
+            log.info("Wake word heard | word=%r user=%r text=%r", match.token, utt.username, result.text)
             self.playback.play_effect(self._ack)
             if len(match.rest_words) >= self.wake_cfg.min_query_words:
                 self._follow_up = None
@@ -163,7 +163,7 @@ class GuildVoiceSession:
         if self._follow_up and self._follow_up[0] == utt.user_id and utt.started_at < self._follow_up[1]:
             self._follow_up = None
             return self._make_request(utt, result.text)
-        log.debug("No wake word in %r", result.text)
+        log.debug("No wake word | text=%r", result.text)
         return None
 
     def _make_request(self, utt: Utterance, text: str) -> ReplyRequest:
@@ -177,7 +177,7 @@ class GuildVoiceSession:
         return self.playback.open_speech()
 
     async def _respond(self, req: ReplyRequest) -> None:
-        log.info("Request from %s: %r", req.username, req.text)
+        log.info("Request accepted | user=%r text=%r", req.username, req.text)
         # Deaf from here on: audio is dropped before the VAD and every half-finished or queued utterance is lost.
         self._responding = True
         self._interrupted_by = None
@@ -216,11 +216,11 @@ class GuildVoiceSession:
                 if (by := self._interrupted_by) and state.has_content:
                     # The interrupted words are not remembered, only what was done and that someone cut in.
                     memory.add_turn(req.message(), ChatMessage.from_assistant(state.interrupted_text(by)))
-                log.info("Reply interrupted%s", f" by {by}" if by else "")
+                log.info("Reply interrupted | by=%r", by)
             if result.ok or interrupted:
                 await memory.save()
             if not result.ok and not interrupted:
-                log.error("Reply failed: %s", result.error)
+                log.error("Reply failed | error=%r", result.error)
                 self.playback.stop_speech()
                 self.playback.play_effect(self._error)
         finally:

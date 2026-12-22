@@ -8,20 +8,9 @@ import signal
 import sys
 
 from copycat.config import Settings
+from copycat.logs import setup_logging
 
 log = logging.getLogger("copycat")
-
-_QUIET = ("discord", "discord.ext.voice_recv", "httpx", "httpx2", "httpcore", "faster_whisper", "huggingface_hub", "hf_xet", "urllib3", "filelock")
-
-
-def setup_logging(level: str) -> None:
-    logging.basicConfig(
-        level=level, stream=sys.stdout, force=True,
-        format="%(asctime)s %(levelname)-7s %(name)s: %(message)s", datefmt="%H:%M:%S",
-    )
-    for name in _QUIET:
-        logging.getLogger(name).setLevel(logging.WARNING)
-
 
 async def run(settings: Settings) -> None:
     from copycat.bot import CopyCat  # heavy imports after logging is configured
@@ -55,7 +44,7 @@ def main() -> int:
     try:
         settings.validate_for_run()
     except ValueError as e:
-        log.error("%s (set them in .env)", e)
+        log.error("Configuration incomplete, set it in .env | error=%r", str(e))
         return 2
     try:
         asyncio.run(run(settings))

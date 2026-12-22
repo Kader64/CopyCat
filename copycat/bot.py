@@ -17,8 +17,8 @@ from copycat.brain.replier import Replier
 from copycat.characters import CharacterManager
 from copycat.characters.builder import CharacterBuilder
 from copycat.characters.models import Character
-from copycat.commands.owned import OwnedChannels
 from copycat.commands import CommandSystem
+from copycat.commands.owned import OwnedChannels
 from copycat.config import Settings
 from copycat.speech.stt import FasterWhisperSTT
 from copycat.speech.tts import TTSClient
@@ -109,7 +109,7 @@ class CopyCat(commands.Bot):
         async with self._switch_lock:
             if char.id == self.characters.active.id:
                 return
-            log.info("Switching character: %s -> %s", self.characters.active.name, char.name)
+            log.info("Switching character | from=%r to=%r", self.characters.active.name, char.name)
             self.switching = True
             await self._set_presence()
             sessions = list(self.voice_manager.sessions.values())
@@ -123,12 +123,12 @@ class CopyCat(commands.Bot):
                 for session in sessions:
                     session.release()
                 await self._set_presence()
-            log.info("Now speaking as %s", char.name)
+            log.info("Character switched | name=%r", char.name)
 
     async def _load_models(self) -> None:
         """Runs in the background. The bot stays DND "Loading..." until speech models AND TTS are ready."""
         try:
-            log.info("Loading models (first start downloads Whisper, this can take several minutes)...")
+            log.info("Loading models, first start can take several minutes")
 
             async def load_speech() -> None:
                 await asyncio.gather(asyncio.to_thread(self.vad.load), asyncio.to_thread(self.stt.load))
@@ -136,7 +136,7 @@ class CopyCat(commands.Bot):
                 log.info("Speech models ready")
 
             # Speech models and the TTS server (compile + warm-up) load in parallel.
-            _, tts_ok = await asyncio.gather(load_speech(), self.tts.wait_ready())
+            _, tts_ok, _ = await asyncio.gather(load_speech(), self.tts.wait_ready(), self.llm.select_first_working())
             await self.wait_until_ready()
             if tts_ok:
                 # The loading pipeline of every character (see characters/builder.py).
@@ -145,17 +145,17 @@ class CopyCat(commands.Bot):
                 await self.characters.load(builder)
                 if self.characters.active is None:
                     await self.change_presence(status=discord.Status.dnd, activity=discord.Game(name="No character"))
-                    log.error("No character could be loaded; staying unavailable (see the log above)")
+                    log.error("No character loaded, staying unavailable")
                     return
                 self._apply_character_settings(self.characters.active)
                 self.fully_ready.set()
                 await self._set_presence()
-                log.info("CopyCat is ready as %s", self.characters.active.name)
+                log.info("CopyCat is ready | character=%r", self.characters.active.name)
             else:
                 await self.change_presence(
                     status=discord.Status.dnd, activity=discord.Game(name="TTS unavailable")
                 )
-                log.error("TTS server is not ready; staying unavailable (check the copycat-tts container)")
+                log.error("TTS server not ready, staying unavailable, check the copycat-tts container")
         except Exception:
             log.exception("Model loading failed")
 
@@ -169,16 +169,16 @@ class CopyCat(commands.Bot):
                 return
             except OSError:
                 continue
-        log.error("libopus not found: voice receive will not work")
+        log.error("libopus not found, voice receive will not work")
 
     async def on_ready(self) -> None:
-        log.info("Logged in as %s in %d guild(s)", self.user, len(self.guilds))
+        log.info("Logged in | user=%r guilds=%d", str(self.user), len(self.guilds))
         self.command_system.report_unresolved(self.guilds)
         if self.settings.discord.require_admin:
             for guild in self.guilds:
                 if not guild.me.guild_permissions.administrator:
-                    log.warning("No Administrator permission on %r: !join will be refused there "
-                                "(grant it, or set discord.require_admin: false)", guild.name)
+                    log.warning("No Administrator permission, !join is refused there (grant it or set "
+                                "discord.require_admin: false) | guild=%r", guild.name)
         if not self.fully_ready.is_set():
             await self._set_presence()
 
@@ -194,15 +194,15 @@ class CopyCat(commands.Bot):
         elif isinstance(error, commands.UserInputError):
             await ctx.reply(f"Bad argument: {error}")
         else:
-            log.error("Command %s failed", ctx.command, exc_info=error)
+            log.error("Command failed | command=%s", ctx.command, exc_info=error)
             await ctx.reply("Something went wrong. Details are in the logs.")
 
     async def close(self) -> None:
-        log.info("Shutting down...")
+        log.info("Shutting down")
         if self._loading_task:
             self._loading_task.cancel()
         if dropped := await self.command_system.background.cancel_all():
-            log.warning("Closing: %d run(s) of delayed actions were dropped", dropped)
+            log.warning("Delayed actions dropped on shutdown | runs=%d", dropped)
         await self.voice_manager.leave_all()
         await self.llm.close()
         await self.tts.close()
