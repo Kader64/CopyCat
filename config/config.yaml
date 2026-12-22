@@ -68,23 +68,28 @@ tts:
 
 ai:
   nim_base_url: "https://integrate.api.nvidia.com/v1"
+  # At startup the first model that answers is selected and stays selected; !model changes it by hand.
   primary_model: "qwen/qwen4-35b-a3b"
   fallback_models:
     - "nvidia/nemotron-3-ultra-550b-a55b"
-    - "nemotron-3-nano-omni-30b-a3b-reasoning"
+    - "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
   max_tokens: 1024
 
+  # Thinking off = fast replies. To let the models think: enable_thinking: true and max_tokens: 4096.
   extra_body:
     chat_template_kwargs: {enable_thinking: false}
 
   temperature: 0.8
   top_p: 0.9
-  request_timeout_s: 30.0
-  first_token_timeout_s: 8.0
-  max_retries_per_model: 2
-  retry_backoff_base_s: 1.0
+  connect_timeout_s: 3.0
+  first_token_timeout_s: 4.0       # no sign of life by then (thinking counts as one): the next model answers
+  thinking_timeout_s: 20.0         # a thinking model must begin its answer by then
+  request_timeout_s: 10.0          # longest silence in the middle of an answer
+  check_timeout_s: 6.0             # check of one model at startup and by !model
+  max_retries_per_model: 1         # same model again after a quick error (e.g. 503), never after a timeout
+  retry_backoff_base_s: 0.5
   conversation_turns: 15
 
 logging:
-  level: INFO
+  level: DEBUG
 

@@ -57,7 +57,7 @@ class CommandSystem:
     async def start(self, bot: commands.Bot) -> None:
         self.bot = bot
         names = text_commands.install(bot, self)
-        log.info("Commands ready: text=%s, actions=%s, people entries: %d",
+        log.info("Commands ready | text=%s actions=%s people=%d",
                  names, sorted(self.action_names) or "off", len(self.people))
 
     # ------------------------------------------------------------------ contexts
@@ -96,4 +96,4 @@ class CommandSystem:
 
     def report_unresolved(self, guilds: Iterable[discord.Guild]) -> None:
         for entry in self.people.unresolved(guilds):
-            log.warning("people.yaml: %r (aliases %s) matches nobody on the servers I am in", entry.user, entry.aliases)
+            log.warning("Entry in people.yaml matches nobody | user=%r aliases=%s", entry.user, entry.aliases)

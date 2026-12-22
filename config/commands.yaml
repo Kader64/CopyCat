@@ -32,6 +32,10 @@ commands:
     aliases: [copy]
     owner_only: true
     description: "Switch to another character: !clone \"name\". `!clone list` shows them."
+  model:
+    handler: bot_model
+    owner_only: true
+    description: "Switch the LLM: !model <number or part of the name>. `!model list` shows them."
   stats:
     handler: bot_stats
     aliases: [status]

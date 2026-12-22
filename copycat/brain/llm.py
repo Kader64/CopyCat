@@ -1,8 +1,10 @@
-"""NVIDIA NIM client (OpenAI-compatible, streaming) with automatic model fallback.
+"""NVIDIA NIM client (OpenAI-compatible, streaming): one selected model, the others are fallbacks.
 
-Fallback chain: current model -> healthy others -> unhealthy others. Three consecutive failures mark a
-model unhealthy and a successful fallback is promoted to current. A stream can only fall back before
-its first token.
+At startup the primary model is checked with a tiny request; only if it does not answer, the next one is
+tried, and so on. The first that works is selected and stays selected. A request goes to the selected model;
+if that one is unavailable, the next in the list answers and becomes the selected one. The client never goes
+back by itself: that is what ``!model`` (``select``) is for.
+A stream can only fall back before its first visible token.
 """
 
 from __future__ import annotations
@@ -11,6 +13,7 @@ import asyncio
 import json
 import logging
 import random
+import time
 from collections.abc import AsyncIterator
 from contextlib import aclosing
 from dataclasses import dataclass
@@ -18,12 +21,14 @@ from typing import Literal
 
 import httpx
 
+from copycat.brain.prompt import USER_MESSAGE
 from copycat.config import AIConfig
 
 log = logging.getLogger(__name__)
 
 _RETRYABLE_STATUS = {408, 409, 425, 429, 500, 502, 503, 504}
-UNHEALTHY_AFTER = 3
+_BAD_REQUEST = {400, 413, 422}      # the fault of this request, says nothing about the model's availability
+_BACKGROUND_THINKING_S = 120.0      # nobody is waiting for a background job
 
 
 @dataclass(slots=True)
@@ -34,8 +39,9 @@ class ChatMessage:
     username: str | None = None
 
     def to_openai(self) -> dict:
-        content = f"[{self.username}]: {self.content}" if self.role == "user" and self.username else self.content
-        return {"role": self.role, "content": content}
+        named = self.role == "user" and self.username
+        return {"role": self.role,
+                "content": USER_MESSAGE.format(username=self.username, text=self.content) if named else self.content}
 
     @classmethod
     def from_user(cls, user_id: int, username: str, content: str) -> ChatMessage:
@@ -50,17 +56,15 @@ class ChatMessage:
         return cls("system", content)
 
 
-@dataclass(slots=True)
-class ModelHealth:
-    consecutive_failures: int = 0
-    healthy: bool = True
-    last_error: str = ""
-
-
 class NIMError(Exception):
-    def __init__(self, message: str, *, retryable: bool = True):
+    def __init__(self, message: str, *, retryable: bool = False, unavailable: bool = True):
         super().__init__(message)
-        self.retryable = retryable
+        self.retryable = retryable        # worth another attempt on the same model
+        self.unavailable = unavailable    # the model does not work: another one should be selected
+
+
+class _FieldRejected(NIMError):
+    """The model does not know one of the extra request fields; it has been removed, ask again."""
 
 
 class AllModelsFailed(RuntimeError):
@@ -70,18 +74,16 @@ class AllModelsFailed(RuntimeError):
 class NIMClient:
     def __init__(self, cfg: AIConfig):
         self.cfg = cfg
+        self.models = cfg.all_models
         self._client: httpx.AsyncClient | None = None
-        self._health = {m: ModelHealth() for m in cfg.all_models}
         self._current = cfg.primary_model
-        self._lock = asyncio.Lock()
         self._rejected_fields: dict[str, set[str]] = {}   # request fields a model refused (auto-detected)
-        self._warned_reasoning: set[str] = set()
 
     async def start(self) -> None:
         self._client = httpx.AsyncClient(
             base_url=self.cfg.nim_base_url.rstrip("/"),
             headers={"Authorization": f"Bearer {self.cfg.nim_api_key.get_secret_value()}"},
-            timeout=httpx.Timeout(self.cfg.request_timeout_s, connect=5.0),
+            timeout=httpx.Timeout(self.cfg.request_timeout_s, connect=self.cfg.connect_timeout_s),
         )
 
     async def close(self) -> None:
@@ -89,80 +91,126 @@ class NIMClient:
             await self._client.aclose()
             self._client = None
 
+    # ------------------------------------------------------------------ selected model
+
     @property
     def current_model(self) -> str:
         return self._current
 
-    def set_model(self, name: str) -> None:
-        if name not in self._health:
-            raise ValueError(f"Unknown model: {name}")
-        self._current = name
+    def _order(self) -> list[str]:
+        """The selected model, then the ones after it in the list, then from the top."""
+        i = self.models.index(self._current)
+        return self.models[i:] + self.models[:i]
 
-    def model_status(self) -> dict[str, ModelHealth]:
-        return dict(self._health)
+    def _select(self, model: str, reason: str) -> None:
+        if model != self._current:
+            log.info("Model selected | from=%s to=%s reason=%s", self._current, model, reason)
+            self._current = model
 
-    def _model_order(self) -> list[str]:
-        others = [m for m in self._health if m != self._current]
-        return [self._current, *(m for m in others if self._health[m].healthy),
-                *(m for m in others if not self._health[m].healthy)]
+    async def select_first_working(self) -> None:
+        """Startup: checks one model after another and stops at the first that answers."""
+        for model in self._order():
+            if await self.check(model) is None:
+                self._select(model, "startup")
+                return
+        log.error("No model answered at startup, keeping the selected one | model=%s", self._current)
 
-    async def _record_success(self, model: str) -> None:
-        async with self._lock:
-            h = self._health[model]
-            h.consecutive_failures, h.healthy, h.last_error = 0, True, ""
-            if model != self._current:
-                log.info("Promoting %s to primary (was %s)", model, self._current)
-                self._current = model
+    async def select(self, model: str) -> str | None:
+        """``!model``: switches only if the model answers. Returns the problem, or None on success."""
+        problem = await self.check(model)
+        if problem is None:
+            self._select(model, "command")
+        return problem
 
-    async def _record_failure(self, model: str, error: Exception) -> None:
-        async with self._lock:
-            h = self._health[model]
-            h.consecutive_failures += 1
-            h.last_error = f"{type(error).__name__}: {error}"[:200]
-            if h.consecutive_failures >= UNHEALTHY_AFTER and h.healthy:
-                h.healthy = False
-                log.warning("Model %s marked unhealthy", model)
-            if model == self._current:
-                for m, other in self._health.items():
-                    if m != model and other.healthy:
-                        log.warning("Falling back from %s to %s", model, m)
-                        self._current = m
+    async def check(self, model: str) -> str | None:
+        """One tiny request, over at the first sign of life. Returns the problem, or None if the model works."""
+        messages, t0 = [ChatMessage("user", "Say hi.")], time.monotonic()
+        try:
+            async with asyncio.timeout(self.cfg.check_timeout_s):
+                while True:
+                    try:
+                        async with aclosing(self._stream_once(model, messages, 16)) as events:
+                            if await anext(events, None) is None:
+                                raise NIMError("empty response")
                         break
+                    except _FieldRejected:
+                        continue   # ends: every round removes at least one field
+        except TimeoutError:
+            problem = f"no answer within {self.cfg.check_timeout_s:g}s"
+        except NIMError as e:
+            problem = str(e)
+        else:
+            log.info("Model check ok | model=%s latency_ms=%.0f", model, (time.monotonic() - t0) * 1000)
+            return None
+        log.warning("Model check failed | model=%s error=%r", model, problem[:200])
+        return problem
 
-    async def stream(self, messages: list[ChatMessage], *, max_tokens: int | None = None) -> AsyncIterator[str]:
-        """Yield text deltas, retrying and falling back until the first token arrives."""
+    # ------------------------------------------------------------------ requests
+
+    async def stream(
+        self, messages: list[ChatMessage], *, max_tokens: int | None = None, thinking_timeout_s: float | None = None
+    ) -> AsyncIterator[str]:
+        """Yield text deltas, retrying and falling back until the first visible token arrives."""
         last: Exception | None = None
-        for model in self._model_order():
-            for attempt in range(self.cfg.max_retries_per_model + 1):
-                started = False
+        selected, selected_failed = self._current, False
+        for model in self._order():
+            attempt = 0
+            while True:
+                started, t0 = False, time.monotonic()
                 try:
-                    async with aclosing(self._stream_once(model, messages, max_tokens=max_tokens)) as events:
+                    async with aclosing(self._stream_once(model, messages, max_tokens)) as events:
+                        first = await self._first_text(events, thinking_timeout_s or self.cfg.thinking_timeout_s)
+                        started = True
+                        # Not if someone used !model in the meantime: a manual choice wins.
+                        if selected_failed and self._current == selected:
+                            self._select(model, "fallback")
+                        yield first
                         async for item in events:
-                            if not started:
-                                started = True
-                                await self._record_success(model)
-                            yield item
-                    if not started:
-                        raise NIMError("empty response")
+                            if item:
+                                yield item
                     return
+                except _FieldRejected:
+                    continue   # ends: every round removes at least one field
                 except NIMError as e:
                     last = e
                     if started:
-                        log.error("Stream from %s broke mid-answer: %s", model, e)
-                        await self._record_failure(model, e)
+                        log.error("Stream broke mid-answer | model=%s error=%r", model, str(e))
                         return
-                    log.warning("Model %s attempt %d failed: %s", model, attempt + 1, e)
-                    if not e.retryable:
-                        break
-                    if attempt < self.cfg.max_retries_per_model:
-                        delay = self.cfg.retry_backoff_base_s * 2**attempt
-                        await asyncio.sleep(delay * (0.5 + random.random() / 2))
-            await self._record_failure(model, last or RuntimeError("unknown"))
+                    log.warning("Model request failed | model=%s attempt=%d after_ms=%.0f error=%r",
+                                model, attempt + 1, (time.monotonic() - t0) * 1000, str(e)[:200])
+                    if e.retryable and attempt < self.cfg.max_retries_per_model:
+                        await asyncio.sleep(self.cfg.retry_backoff_base_s * 2**attempt * (0.5 + random.random() / 2))
+                        attempt += 1
+                        continue
+                    if model == selected:
+                        selected_failed = e.unavailable
+                    break
         raise AllModelsFailed(f"All NIM models failed. Last error: {last}")
+
+    async def _first_text(self, events: AsyncIterator[str], thinking_timeout_s: float) -> str:
+        """Waits for the first visible token. A model that is thinking is alive and gets more time."""
+        try:
+            async with asyncio.timeout(self.cfg.first_token_timeout_s):   # covers connect and headers
+                item = await anext(events, None)
+        except TimeoutError as e:
+            raise NIMError(f"no token within {self.cfg.first_token_timeout_s:g}s") from e
+        if item is None:
+            raise NIMError("empty response")
+        if item:
+            return item
+        try:
+            async with asyncio.timeout(thinking_timeout_s):
+                async for item in events:
+                    if item:
+                        return item
+        except TimeoutError as e:
+            raise NIMError(f"still thinking after {thinking_timeout_s:g}s", unavailable=False) from e
+        raise NIMError("no answer after thinking (max_tokens used up?)", unavailable=False)
 
     async def complete(self, messages: list[ChatMessage], *, max_tokens: int | None = None) -> str:
         """The whole answer as one string (for short background jobs, not for the voice path)."""
-        return "".join([delta async for delta in self.stream(messages, max_tokens=max_tokens)])
+        return "".join([delta async for delta in self.stream(
+            messages, max_tokens=max_tokens, thinking_timeout_s=_BACKGROUND_THINKING_S)])
 
     def _extra_body(self, model: str) -> dict:
         extra = {**self.cfg.extra_body, **self.cfg.model_extra_body.get(model, {})}
@@ -170,7 +218,10 @@ class NIMClient:
             extra.pop(field, None)
         return extra
 
-    async def _stream_once(self, model: str, messages: list[ChatMessage], *, max_tokens: int | None = None) -> AsyncIterator[str]:
+    async def _stream_once(
+        self, model: str, messages: list[ChatMessage], max_tokens: int | None
+    ) -> AsyncIterator[str]:
+        """Text deltas of one request; an empty string says once that the model has begun to think."""
         limit = max_tokens or self.cfg.max_tokens
         extra = self._extra_body(model)
         payload = {
@@ -182,32 +233,12 @@ class NIMClient:
             "stream": True,
             **extra,
         }
-        first = True
         reasoning_chars = 0
         try:
             async with self._client.stream("POST", "/chat/completions", json=payload) as resp:
                 if resp.status_code >= 400:
-                    body = (await resp.aread()).decode("utf-8", "replace")[:300]
-                    if resp.status_code in (400, 422):
-                        # A model that does not know one of the extra fields: drop it for this model and try again.
-                        rejected = [k for k in extra if k in body or (k == "chat_template_kwargs" and "enable_thinking" in body)]
-                        if rejected:
-                            self._rejected_fields.setdefault(model, set()).update(rejected)
-                            log.warning("%s rejected the request field(s) %s; they are left out for this model from now on",
-                                        model, ", ".join(rejected))
-                            raise NIMError(f"HTTP {resp.status_code}: {body}", retryable=True)
-                    raise NIMError(f"HTTP {resp.status_code}: {body}", retryable=resp.status_code in _RETRYABLE_STATUS)
-                lines = resp.aiter_lines()
-                while True:
-                    try:
-                        if first:
-                            line = await asyncio.wait_for(lines.__anext__(), self.cfg.first_token_timeout_s)
-                        else:
-                            line = await lines.__anext__()
-                    except StopAsyncIteration:
-                        break
-                    except TimeoutError as e:
-                        raise NIMError(f"no data within {self.cfg.first_token_timeout_s}s") from e
+                    await self._raise_for_error(model, resp, extra)
+                async for line in resp.aiter_lines():
                     line = line.strip()
                     if not line.startswith("data:"):
                         continue
@@ -219,18 +250,30 @@ class NIMClient:
                     except ValueError:
                         continue
                     delta = choice.get("delta") or {}
-                    reasoning_chars += len(delta.get("reasoning_content") or delta.get("reasoning") or "")
+                    if reasoning := delta.get("reasoning_content") or delta.get("reasoning"):
+                        if not reasoning_chars:
+                            yield ""
+                        reasoning_chars += len(reasoning)
                     if choice.get("finish_reason") == "length":
-                        log.warning("%s: the reply was CUT OFF at max_tokens=%d%s. Raise ai.max_tokens or switch the model's "
-                                    "reasoning off (ai.extra_body / ai.model_extra_body).", model, limit,
-                                    f" after {reasoning_chars} chars of hidden reasoning" if reasoning_chars else "")
+                        log.warning("Reply cut off at max_tokens; raise ai.max_tokens | "
+                                    "model=%s max_tokens=%d reasoning_chars=%d", model, limit, reasoning_chars)
                     if delta.get("content"):
-                        first = False
                         yield delta["content"]
-            if reasoning_chars and model not in self._warned_reasoning:
-                self._warned_reasoning.add(model)
-                log.warning("%s spent %d characters on hidden reasoning before answering: slow replies and a risk of cut-off "
-                            "answers. Switch it off with ai.extra_body / ai.model_extra_body, or prefer a non-reasoning model.",
-                            model, reasoning_chars)
-        except httpx.HTTPError as e:
+        except httpx.TimeoutException as e:
             raise NIMError(f"{type(e).__name__}: {e}") from e
+        except httpx.HTTPError as e:
+            raise NIMError(f"{type(e).__name__}: {e}", retryable=True) from e
+
+    async def _raise_for_error(self, model: str, resp: httpx.Response, extra: dict) -> None:
+        status = resp.status_code
+        body = (await resp.aread()).decode("utf-8", "replace")[:300]
+        if status in (400, 422):
+            # A model that does not know one of the extra fields: drop it for this model and ask again.
+            rejected = [k for k in extra if k in body or (k == "chat_template_kwargs" and "enable_thinking" in body)]
+            if rejected:
+                self._rejected_fields.setdefault(model, set()).update(rejected)
+                log.warning("Model rejected request fields; leaving them out from now on | model=%s fields=%s",
+                            model, ",".join(rejected))
+                raise _FieldRejected(f"HTTP {status}: {body}")
+        raise NIMError(f"HTTP {status}: {body}", retryable=status in _RETRYABLE_STATUS,
+                       unavailable=status not in _BAD_REQUEST)

@@ -86,7 +86,7 @@ class TagStreamParser:
             if name in self._allowed:
                 out.append(ActionTag(name, args))
             else:
-                log.warning("Dropped unknown action tag %r", buf[: min(end + 1, 80)])
+                log.warning("Unknown action tag dropped | tag=%r", buf[: min(end + 1, 80)])
         return out
 
     def finish(self) -> list[str]:
@@ -95,6 +95,6 @@ class TagStreamParser:
         if rest.startswith("[") and len(rest) > 1 and rest[1] in _LETTERS:
             name = "".join(ch for ch in rest[1:MAX_NAME_CHARS + 2].split(" ")[0] if ch in _NAME_CHARS)
             if name and self._is_tag_name(name):
-                log.warning("Unterminated action tag dropped (the reply was cut off?): %r", rest[:80])
+                log.warning("Unterminated action tag dropped, reply cut off? | tag=%r", rest[:80])
                 return []
         return [rest] if rest else []

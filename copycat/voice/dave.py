@@ -63,7 +63,7 @@ def decrypt_frame(voice_client: Any, ssrc: int, data: bytes, *, padded: bool = F
     except Exception as e:  # davey raises on bad keys / epochs
         stats["fail"] += 1
         if stats["fail"] in (1, 10, 100) or stats["fail"] % 1000 == 0:
-            log.warning("DAVE decrypt failed (%s) x%d", e, stats["fail"])
+            log.warning("DAVE decrypt failed | error=%r count=%d", str(e), stats["fail"])
         return OPUS_SILENCE
     stats["ok"] += 1
     return out
@@ -114,7 +114,7 @@ def _guard_opus_decode() -> None:
         except OpusError as e:
             stats["opus_error"] += 1
             if stats["opus_error"] in (1, 10, 100) or stats["opus_error"] % 1000 == 0:
-                log.warning("Opus decode failed (%s) x%d - frame replaced with silence", e, stats["opus_error"])
+                log.warning("Opus decode failed, frame replaced with silence | error=%r count=%d", str(e), stats["opus_error"])
             try:
                 self._decoder = Decoder()
             except Exception:  # pragma: no cover

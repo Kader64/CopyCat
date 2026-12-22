@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from copycat.brain.prompt import INTERRUPTED_NOTE, NOT_DONE_NOTE
 from copycat.brain.tags import ActionTag
 
 
@@ -18,7 +19,7 @@ class ActionSegment:
     failure: str = ""         # why it did not happen; empty = success
 
     def render(self) -> str:
-        return self.tag.render(note=f"NOT DONE: {self.failure}" if self.failure else "")
+        return self.tag.render(note=NOT_DONE_NOTE.format(reason=self.failure) if self.failure else "")
 
 
 @dataclass(slots=True)
@@ -48,4 +49,4 @@ class ReplyState:
     def interrupted_text(self, by: str) -> str:
         """An interrupted reply is not remembered; only the actions that already ran and the interruption are."""
         done = [s.render() for s in self.segments if isinstance(s, ActionSegment) and s.done]
-        return " ".join([*done, f"[interrupted by {by}]"])
+        return " ".join([*done, INTERRUPTED_NOTE.format(by=by)])

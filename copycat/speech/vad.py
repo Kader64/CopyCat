@@ -35,7 +35,7 @@ class SileroVAD:
     def load(self) -> None:
         if not self.model_path.is_file():
             self.model_path.parent.mkdir(parents=True, exist_ok=True)
-            log.info("Downloading Silero VAD to %s", self.model_path)
+            log.info("Downloading Silero VAD | path=%s", self.model_path)
             part = self.model_path.with_suffix(".part")
             urllib.request.urlretrieve(SILERO_URL, part)
             part.replace(self.model_path)

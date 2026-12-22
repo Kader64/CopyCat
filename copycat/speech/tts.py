@@ -76,7 +76,7 @@ class TTSClient:
                 pass
             await asyncio.sleep(3)
         else:
-            log.error("TTS server not ready after %.0fs (%s)", timeout_s, self.cfg.url)
+            log.error("TTS server not ready | waited_s=%.0f url=%s", timeout_s, self.cfg.url)
             return False
         log.info("TTS server is up")
         return True

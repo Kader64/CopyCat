@@ -46,6 +46,7 @@ Text commands, the same for every character. Who may use what is in [`config/com
 | `!stop` | interrupt the current reply and pending actions | anyone |
 | `!clone "name"` (`!copy`) | switch character on every server | owner |
 | `!clone list` | list characters | owner |
+| `!model 2` / `!model qwen` | switch the LLM on every server (`!model list` shows them) | owner |
 | `!stats` | state of the bot | anyone |
 | `!clear` | wipe the active character's memory **on this server** | owner |
 
@@ -107,12 +108,26 @@ All in [`config/`](config/): `config.yaml` (commented), `commands.yaml`, `people
 
 ## Choosing the LLM
 
-Replies are produced by NVIDIA NIM models: `ai.primary_model` and `ai.fallback_models` (the first that works is used). For a live voice conversation **hidden reasoning is switched off** by default (`ai.extra_body: {chat_template_kwargs: {enable_thinking: false}}`): it only adds seconds of silence and can use up `max_tokens` before the first visible word, which gives empty or cut-off replies. The trade-off is that small reasoning models are less precise without it (for example at writing action tags). What helps:
+Replies are produced by NVIDIA NIM models: `ai.primary_model` and `ai.fallback_models`, listed in your order of preference. For a live voice conversation **hidden reasoning is switched off** by default (`ai.extra_body: {chat_template_kwargs: {enable_thinking: false}}`): it only adds seconds of silence and can use up `max_tokens` before the first visible word, which gives empty or cut-off replies. The trade-off is that small reasoning models are less precise without it (for example at writing action tags). What helps:
 
 - Prefer a good **non-reasoning instruct** model as `primary_model`; keep reasoning models as fallbacks.
-- Let one model think anyway: `ai.model_extra_body: {"some/model": {chat_template_kwargs: {enable_thinking: true}}}` and raise `ai.max_tokens` (2048+). Expect slower replies.
+- Let one model think anyway: `ai.model_extra_body: {"some/model": {chat_template_kwargs: {enable_thinking: true}}}` and raise `ai.max_tokens` (4096). Expect slower replies.
 - A model that rejects an extra field is detected on the first 400/422 and the field is dropped for it automatically.
-- The log warns when a reply was **cut off at `max_tokens`** and when a model **spent tokens on hidden reasoning**; both name the setting to change. A tag cut off mid-way is dropped, never spoken or executed.
+- The log warns when a reply was **cut off at `max_tokens`** and how much of it was hidden reasoning. A tag cut off mid-way is dropped, never spoken or executed.
+
+### Selected model and fallback
+
+- **At startup** `ai.primary_model` is checked. Only if it does not answer, the next one is tried. The first that works is selected.
+- **The selected model stays selected** while it works. If it fails during a request, the next one answers and becomes the selected one. The bot never goes back by itself.
+- **`!model list`** shows the models, **`!model 2`** or **`!model qwen`** selects one (bot owner). The model is checked first; if it does not answer, the current one stays. A restart begins with `ai.primary_model` again.
+
+## Logs
+
+One format for everything the bot process writes (`copycat/logs.py`); the TTS container has its own.
+
+```
+2026-12-22 14:03:11.482 INFO    brain.llm: Model check ok | model=qwen/qwen4-35b-a3b latency_ms=412 thinking=no
+```
 
 ## Changing the TTS model
 
@@ -126,6 +141,7 @@ characters/    <id>/ character.yaml  persona.md  reference.wav      (only what y
 data/          memory/<server>/<id>.json  state.json  owned_channels.json  characters/<id>/ (cache)  tts_profiles/<id>/
 copycat/
   bot.py main.py config.py   wiring, entry point, settings
+  logs.py                    the log format
   characters/                models, loading pipeline (builder), active character (manager)
   brain/                     llm, prompt, memory, replier, tags (inline action tags), reply_state
   commands/                  specs, registry, executor, handlers, runner, text commands, actions prompt

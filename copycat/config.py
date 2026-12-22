@@ -13,7 +13,12 @@ from typing import Annotated, Any
 
 import yaml
 from pydantic import BaseModel, Field, SecretStr, field_validator
-from pydantic_settings import BaseSettings, NoDecode, PydanticBaseSettingsSource, SettingsConfigDict
+from pydantic_settings import (
+    BaseSettings,
+    NoDecode,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
 
 
 def _csv(value: Any) -> Any:
@@ -160,10 +165,13 @@ class AIConfig(_Section):
     model_extra_body: dict[str, dict[str, Any]] = Field(default_factory=dict)
     temperature: float = Field(0.8, ge=0, le=2)
     top_p: float = Field(0.9, gt=0, le=1)
-    request_timeout_s: float = Field(30.0, gt=0)
-    first_token_timeout_s: float = Field(8.0, gt=0)
-    max_retries_per_model: int = Field(2, ge=0)
-    retry_backoff_base_s: float = Field(1.0, ge=0)
+    connect_timeout_s: float = Field(3.0, gt=0)
+    first_token_timeout_s: float = Field(4.0, gt=0)    # no sign of life (thinking counts) by then = next model
+    thinking_timeout_s: float = Field(20.0, gt=0)      # a thinking model must begin its answer by then
+    request_timeout_s: float = Field(10.0, gt=0)       # longest silence in the middle of an answer
+    check_timeout_s: float = Field(6.0, gt=0)          # check of one model at startup and by !model
+    max_retries_per_model: int = Field(1, ge=0)        # same model again after a quick error, never after a timeout
+    retry_backoff_base_s: float = Field(0.5, ge=0)
     conversation_turns: int = Field(15, ge=1)
 
     _csv_models = field_validator("fallback_models", mode="before")(_csv)

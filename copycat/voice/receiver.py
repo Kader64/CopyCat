@@ -130,7 +130,7 @@ class VoiceReceiver:
         try:
             self._segmenter(uid, name).feed(pcm16k)
         except Exception:
-            log.exception("Audio processing error for user %s", uid)
+            log.exception("Audio processing failed | user_id=%s", uid)
 
     def is_speaking(self, uid: int) -> bool:
         seg = self._streams.get(uid)
@@ -144,6 +144,6 @@ class VoiceReceiver:
                 try:
                     seg.tick(now)
                 except Exception:
-                    log.exception("Segmenter tick failed for %s", uid)
+                    log.exception("Segmenter tick failed | user_id=%s", uid)
                 if not seg.in_speech and now - seg.last_audio > IDLE_EVICT_S:
                     del self._streams[uid]

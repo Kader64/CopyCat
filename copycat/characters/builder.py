@@ -5,13 +5,14 @@
                If a full clone fails, it is retried in the speaker-only mode; if that fails too the
                character is unavailable (and the bot keeps the previous one).
   3. replies   chat lines for the text commands (!join, !stop, ...), written by the LLM from the persona and
-               regenerated when it changes. Text only: nothing is voiced in advance.
+               regenerated when it or the chat_lines prompts
+               change. Text only: nothing is voiced in advance.
                Set ``"locked": true`` in ``data/characters/<id>/replies.json`` to edit the lines by hand:
                a locked file is never regenerated or overwritten.
 
 Everything generated lives in ``data/`` (``characters/`` holds only what you write): ``data/characters/<id>/``
 (cache) and ``data/tts_profiles/<id>/`` (read by the TTS server). The voice cache depends only on the voice
-sample, its transcript and the TTS settings; the replies cache only on the persona. Changing one never redoes
+sample, its transcript and the TTS settings; the replies cache on the persona and the chat_lines prompts. Changing one never redoes
 the other, and switching characters never deletes anything.
 """
 
@@ -29,8 +30,15 @@ import yaml
 from pydantic import ValidationError
 
 from copycat.brain.llm import ChatMessage, NIMClient
+from copycat.brain.prompt import CHAT_LINES_SYSTEM, CHAT_LINES_USER
 from copycat.brain.text import strip_think
-from copycat.characters.models import ID_RE, LANGUAGE_NAMES, Character, CharacterSpec, valid_template
+from copycat.characters.models import (
+    ID_RE,
+    LANGUAGE_NAMES,
+    Character,
+    CharacterSpec,
+    valid_template,
+)
 from copycat.characters.replies import REPLY_KEYS
 from copycat.config import CharactersConfig, TTSConfig
 from copycat.speech.tts import TTSClient, TTSError
@@ -73,8 +81,8 @@ class CharacterBuilder:
         root = Path(self.cfg.dir)
         folders = sorted(p for p in root.iterdir() if (p / "character.yaml").is_file()) if root.is_dir() else []
         if not folders:
-            log.error("No characters found in %s (expected <id>/character.yaml)", root.resolve())
-        log.info("Loading %d character(s): %s", len(folders), ", ".join(p.name for p in folders))
+            log.error("No characters found, expected <id>/character.yaml | path=%s", root.resolve())
+        log.info("Loading characters | count=%d ids=%s", len(folders), ",".join(p.name for p in folders))
         built: dict[str, Character] = {}
         failed: dict[str, str] = {}
         for folder in folders:
@@ -82,10 +90,10 @@ class CharacterBuilder:
                 built[folder.name] = await self.build(folder)
             except CharacterError as e:
                 failed[folder.name] = str(e)
-                log.error("[%s] unavailable: %s", folder.name, e)
+                log.error("Character unavailable | character=%s error=%r", folder.name, str(e))
             except Exception as e:  # noqa: BLE001 - one broken character must not stop the bot
                 failed[folder.name] = f"{type(e).__name__}: {e}"
-                log.exception("[%s] unexpected error while loading", folder.name)
+                log.exception("Character loading crashed | character=%s", folder.name)
         return built, failed
 
     async def build(self, folder: Path) -> Character:
@@ -95,8 +103,8 @@ class CharacterBuilder:
         voice_id, voice_hash, degraded = await self._step_voice(cid, spec, ref, generated)
         replies = await self._step_replies(cid, spec, persona, generated)
         _write_atomic(generated / "build.json", json.dumps({"voice_hash": voice_hash, "speaker_only_fallback": degraded}))
-        log.info("[%s] ready: voice %s%s, chat lines for %d situation(s)", cid, voice_id,
-                 " (speaker-only)" if degraded else "", len(replies))
+        log.info("Character ready | character=%s voice=%s speaker_only=%s chat_situations=%d", cid, voice_id,
+                 "yes" if degraded else "no", len(replies))
         return Character(cid, spec, folder, persona, voice_id, wake_words, replies, degraded)
 
     # ------------------------------------------------------------------ 1. files
@@ -129,9 +137,9 @@ class CharacterBuilder:
             if seconds < 1.5:
                 raise CharacterError(f"voice sample is too short ({seconds:.1f}s; use 5-15 s)")
             if seconds > 30:
-                log.warning("[%s] voice sample is %.0fs long; 5-15 s clones better and runs faster", cid, seconds)
+                log.warning("Voice sample is long, 5-15 s works better | character=%s length_s=%.0f", cid, seconds)
         wake_words = [w.strip().lower() for w in spec.wake_words if w.strip()] or [spec.name.lower()]
-        log.info("[%s] 1/3 files ok (wake words: %s, language: %s)", cid, ", ".join(wake_words), spec.language)
+        log.info("Character step 1/3 files ok | character=%s wake_words=%s language=%s", cid, ",".join(wake_words), spec.language)
         return spec, persona, wake_words, ref
 
     # ------------------------------------------------------------------ 2. voice
@@ -153,17 +161,17 @@ class CharacterBuilder:
         try:
             chunks = [c async for c in self.tts.stream(PROBE_TEXT, voice_id)]
         except TTSError as e:
-            log.warning("voice test failed: %s", e)
+            log.warning("Voice test failed | error=%r", str(e))
             return False
         if not chunks:
-            log.warning("voice test failed: the TTS server returned no audio")
+            log.warning("Voice test failed | error='no audio returned'")
             return False
         audio = np.concatenate(chunks)
         seconds, peak = audio.size / self.tts_cfg.sample_rate, int(np.abs(audio.astype(np.int32)).max())
         if seconds < 0.3 or peak < 500:
-            log.warning("voice test failed: %.2fs of audio, peak %d (silence?)", seconds, peak)
+            log.warning("Voice test failed, silence? | audio_s=%.2f peak=%d", seconds, peak)
             return False
-        log.info("voice test ok: %.1fs of audio", seconds)
+        log.info("Voice test ok | audio_s=%.1f", seconds)
         return True
 
     async def _step_voice(self, cid: str, spec: CharacterSpec, ref: Path, generated: Path) -> tuple[str, str, bool]:
@@ -175,55 +183,56 @@ class CharacterBuilder:
         self._write_profile(cid, spec, ref, speaker_only)
         ok = await self._probe(voice_id)
         if not ok and not speaker_only:
-            log.warning("[%s] full voice cloning failed; trying the speaker-only mode (lower fidelity)", cid)
+            log.warning("Full voice cloning failed, trying speaker-only | character=%s", cid)
             speaker_only = True
             self._write_profile(cid, spec, ref, True)
             ok = await self._probe(voice_id)
         if not ok:
             raise CharacterError("the voice cannot be synthesized (see `docker compose logs tts`); check the sample and transcript")
         degraded = speaker_only and not spec.voice.speaker_only
-        log.info("[%s] 2/3 voice profile ready (%s%s)", cid, voice_id, ", speaker-only fallback" if degraded else "")
+        log.info("Character step 2/3 voice ok | character=%s voice=%s speaker_only_fallback=%s", cid, voice_id, "yes" if degraded else "no")
         return voice_id, voice_hash, degraded
 
     # ------------------------------------------------------------------ 4. replies
 
     async def _step_replies(self, cid: str, spec: CharacterSpec, persona: str, generated: Path) -> dict[str, list[str]]:
         keys = list(REPLY_KEYS)
-        digest = _sha(spec.name, spec.description, persona, spec.language, *(REPLY_KEYS[k].situation for k in keys))
+        digest = _sha(spec.name, spec.description, persona, spec.language, CHAT_LINES_SYSTEM,
+                      CHAT_LINES_USER, *(REPLY_KEYS[k].situation for k in keys))
         cache = _read_json(generated / "replies.json")
         if cache.get("locked") is True:
             lines = self._clean_lines(cid, cache.get("lines"))
-            log.info("[%s] 3/3 chat lines: %d of %d situations from replies.json (locked, not regenerated)", cid, len(lines), len(keys))
+            log.info("Character step 3/3 chat lines ok | character=%s situations=%d/%d source=locked", cid, len(lines), len(keys))
             return lines
         if cache.get("hash") == digest and isinstance(cache.get("lines"), dict):
             lines, source = cache["lines"], "cache"
         else:
-            log.info("[%s] writing chat lines with the LLM...", cid)
+            log.info("Generating chat lines | character=%s", cid)
             lines = await self._generate_replies(spec, persona, keys)
             if lines:
                 _write_atomic(generated / "replies.json", json.dumps({"locked": False, "hash": digest, "lines": lines}, ensure_ascii=False, indent=1))
                 source = "generated"
             else:
                 source = "defaults"
-                log.warning("[%s] no chat lines generated; neutral defaults are used until the next start", cid)
-        log.info("[%s] 3/3 chat lines: %d of %d situations from %s", cid, len(lines), len(keys), source)
+                log.warning("No chat lines generated, using defaults until next start | character=%s", cid)
+        log.info("Character step 3/3 chat lines ok | character=%s situations=%d/%d source=%s", cid, len(lines), len(keys), source)
         return lines
 
     @staticmethod
     def _clean_lines(cid: str, raw: object) -> dict[str, list[str]]:
         """Lines of a locked file, as the user left them. Broken entries are skipped, the file is never touched."""
         if not isinstance(raw, dict):
-            log.warning("[%s] replies.json is locked but has no valid \"lines\" object; neutral defaults are used", cid)
+            log.warning("Locked replies.json has no valid lines object, using defaults | character=%s", cid)
             return {}
         lines: dict[str, list[str]] = {}
         for key, values in raw.items():
             if key not in REPLY_KEYS:
-                log.warning("[%s] replies.json: unknown situation %r ignored (known: %s)", cid, key, ", ".join(REPLY_KEYS))
+                log.warning("Unknown situation in replies.json ignored | character=%s situation=%r known=%s", cid, key, ",".join(REPLY_KEYS))
                 continue
             good = [t.strip() for t in (values if isinstance(values, list) else []) if isinstance(t, str) and t.strip()
                     and valid_template(t, REPLY_KEYS[key].placeholders)]
             if len(good) != (len(values) if isinstance(values, list) else 0) or not good:
-                log.warning("[%s] replies.json: %r has lines that are not text or lack the placeholders %s; they were skipped",
+                log.warning("Invalid lines in replies.json skipped | character=%s situation=%r placeholders=%s",
                             cid, key, [f"{{{p}}}" for p in REPLY_KEYS[key].placeholders])
             if good:
                 lines[key] = good
@@ -233,22 +242,16 @@ class CharacterBuilder:
         situations = "\n".join(f'- "{k}": {REPLY_KEYS[k].situation}'
                                + (f" (keep the placeholders {', '.join('{' + p + '}' for p in REPLY_KEYS[k].placeholders)} exactly as written)"
                                   if REPLY_KEYS[k].placeholders else "") for k in keys)
-        prompt = (
-            f"Character: {spec.name}. {spec.description}\n\nPersona:\n{persona[:3000]}\n\n"
-            "Write short chat lines this character would post in a Discord text channel in these situations:\n"
-            f"{situations}\n\n"
-            "Answer with one JSON object and nothing else: each situation id maps to a list of 3 different lines. "
-            "Each line is one or two sentences, in the first person, fully in character, plain text, under 160 characters. "
-            "No emoji and no quotation marks around the line."
-        )
+        prompt = CHAT_LINES_USER.format(name=spec.name, description=spec.description,
+                                        persona=persona[:3000], situations=situations)
         try:
             raw = strip_think(await self.llm.complete([
-                ChatMessage.system("You write short in-character lines for fictional characters and answer only with JSON."),
+                ChatMessage.system(CHAT_LINES_SYSTEM),
                 ChatMessage("user", prompt),
             ]))
             data = json.loads(raw[raw.index("{"): raw.rindex("}") + 1])
         except Exception as e:  # noqa: BLE001 - the LLM may be down or answer garbage; defaults are fine
-            log.warning("Chat line generation failed: %s: %s", type(e).__name__, e)
+            log.warning("Chat line generation failed | error=%r", f"{type(e).__name__}: {e}")
             return {}
         result: dict[str, list[str]] = {}
         for key in keys:

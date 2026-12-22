@@ -14,7 +14,14 @@ from typing import Any, Self
 
 import discord
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 _IDENT = re.compile(r"^[a-z][a-z0-9_]{0,15}$")
 

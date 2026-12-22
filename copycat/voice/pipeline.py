@@ -14,11 +14,11 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 
+from copycat.brain.llm import ChatMessage
 from copycat.brain.memory import ConversationMemory
 from copycat.brain.prompt import build_system_prompt
-from copycat.brain.reply_state import ReplyState
 from copycat.brain.replier import Replier, ReplyRequest, ReplyResult, SpeechStream
-from copycat.brain.llm import ChatMessage
+from copycat.brain.reply_state import ReplyState
 from copycat.commands.models import CommandContext
 from copycat.commands.runner import ActionRunner
 
@@ -44,6 +44,7 @@ class VoiceRequestPipeline:
         ctx = req.context if isinstance(req.context, CommandContext) else None
         actions_block = await self.commands.actions_prompt(ctx) if ctx else None
         system = build_system_prompt(character, actions_block)
+        log.debug("System prompt built | chars=%d\n%s", len(system), system)
         cfg = self.commands.cfg
         user_msg = req.message()
         runner = ActionRunner(self.commands, ctx, state)

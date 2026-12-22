@@ -207,14 +207,14 @@ class AudioPlayback:
         if self.vc.is_playing():
             self._stop_player()
         self._source = source
-        self.vc.play(source, after=lambda err: log.error("Playback error: %s", err) if err else None)
+        self.vc.play(source, after=lambda err: log.error("Playback failed | error=%r", str(err)) if err else None)
 
     def _stop_player(self) -> None:
         try:
             # VoiceRecvClient.stop() would also stop listening; only stop playing.
             (getattr(self.vc, "stop_playing", None) or self.vc.stop)()
         except Exception:
-            log.exception("Failed to stop playback")
+            log.exception("Stopping playback failed")
 
     def open_speech(self) -> SpeechStream:
         loop = asyncio.get_running_loop()

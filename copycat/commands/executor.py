@@ -72,7 +72,7 @@ class CommandExecutor:
         try:
             return await prepared.cmd.handler.run(HandlerCall(prepared.ctx, prepared.args))
         except Exception:
-            log.exception("%s crashed", prepared.cmd.name)
+            log.exception("Handler crashed | command=%s", prepared.cmd.name)
             return Outcome.failed("Something went wrong. Details are in the logs.")
 
     async def speaker_allowed(self, cmd: RegisteredCommand, ctx: CommandContext) -> bool:

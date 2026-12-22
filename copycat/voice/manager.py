@@ -96,7 +96,7 @@ class VoiceManager:
         guild = member.guild
         if self.bot.user and member.id == self.bot.user.id:
             if after.channel is None and guild.id in self.sessions:
-                log.info("Bot was disconnected from voice in %s", guild.name)
+                log.info("Bot disconnected from voice | guild=%r", guild.name)
                 await self.leave(guild.id)
             return
         if guild.id in self.sessions:
@@ -116,6 +116,6 @@ class VoiceManager:
 
     async def _auto_leave(self, guild_id: int, delay: float) -> None:
         await asyncio.sleep(delay)
-        log.info("Leaving guild %s: voice channel empty for %.0f min", guild_id, delay / 60)
+        log.info("Leaving empty voice channel | guild_id=%s empty_min=%.0f", guild_id, delay / 60)
         self._empty_timers.pop(guild_id, None)
         await self.leave(guild_id)
