@@ -95,13 +95,13 @@ Results are cached in `data/characters/<id>/`: the voice part depends only on th
 
 ## Recordings
 
-`!record @Sam 20` records up to 20 seconds of Sam's speech (default and maximum: `record.max_s`, 30). The bot must be in the same voice channel. Pauses neither end the recording nor count; the parts are joined into one file. It ends when the length is reached, with `!record stop`, when the person or the bot leaves, or after `record.max_wait_s` (300 s). `!stop` only silences the bot.
+`!record @Sam 20` records up to 20 seconds of Sam's speech (default and maximum: `record.max_s`, 30). The bot must be in the same voice channel. Pauses neither end the recording nor count; the parts are joined into one file. It ends when the length is reached, with `!record stop`, when the person or the bot leaves, or after `record.max_wait_s` (300 s). `!stop` only silences the bot. When 3 seconds of speech are left (`record.warn_s`), the chat says so, so that the sentence can be finished; recordings shorter than twice that get no warning.
 
-The result is `records/<person>/<person>_<date>_<time>.wav` (48 kHz mono) and a `.txt` with the transcript in the language that was spoken. The start, the transcript and any error are posted in the chat. Record only people who agreed to it.
+The result is `records/<person>/<person>_<date>_<time>.wav` (48 kHz mono) and a `.txt` with the transcript in the language that was spoken. The start, the end (before the file is saved), the transcript and any error are posted in the chat. Record only people who agreed to it.
 
 ## Memory
 
-One file per server and character: `data/memory/<server id>/<character id>.json`, the last 15 exchanges (`ai.conversation_turns`). Servers never share memory, so nothing said on one server can come up on another. It also records what the character did, what failed, and who interrupted it.
+One file per server and character: `data/memory/<server id>/<character id>.json`, the last 15 exchanges (`ai.conversation_turns`). Servers never share memory, so nothing said on one server can come up on another. It also knows how long the breaks between conversations were (from 10 minutes on), and records what the character did, what failed, and who interrupted it.
 
 ## Configuration
 

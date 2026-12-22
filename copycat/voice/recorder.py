@@ -26,8 +26,11 @@ _SILENCE_PEAK = 16     # int16; Discord and noise suppression send (almost) zero
 class Recording:
     """Filled on the voice-recv thread (``feed``), awaited on the event loop (``wait``)."""
 
-    def __init__(self, max_s: float):
+    def __init__(self, max_s: float, warn_s: float = 0.0):
         self._limit = int(max_s * DISCORD_RATE)
+        # A warning in a recording that is hardly longer than the warning itself would only disturb.
+        self._warn_at = self._limit - int(warn_s * DISCORD_RATE) if 0 < warn_s <= max_s / 2 else None
+        self.nearly_full = asyncio.Event()   # ``warn_s`` of speech are left
         self._loop = asyncio.get_running_loop()
         self._done = asyncio.Event()
         self._parts: list[np.ndarray] = []
@@ -52,6 +55,9 @@ class Recording:
             self._append(np.zeros(int(pause * DISCORD_RATE), dtype=np.int16))
         self._append(mono)
         self._quiet, self._last = 0, now
+        if self._warn_at is not None and self._size >= self._warn_at:
+            self._warn_at = None
+            self._loop.call_soon_threadsafe(self.nearly_full.set)
         if self._size >= self._limit:
             self.finish("time limit")
 
@@ -81,11 +87,11 @@ class VoiceRecorder:
     def __init__(self) -> None:
         self._active: dict[int, Recording] = {}
 
-    def add(self, user_id: int, max_s: float) -> Recording | None:
+    def add(self, user_id: int, max_s: float, warn_s: float = 0.0) -> Recording | None:
         """Reserves a recording (it starts with ``begin``); None if this person is already being recorded."""
         if user_id in self._active:
             return None
-        recording = self._active[user_id] = Recording(max_s)
+        recording = self._active[user_id] = Recording(max_s, warn_s)
         return recording
 
     def remove(self, user_id: int) -> None:

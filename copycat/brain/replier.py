@@ -57,9 +57,11 @@ class ReplyRequest:
     text: str
     started: float = field(default_factory=time.monotonic)  # when the user stopped speaking
     context: object | None = None  # CommandContext of the speaker, if actions are possible
+    at: float = field(default_factory=time.time)
+    break_s: float | None = None   # since the previous conversation, set by the voice pipeline
 
     def message(self) -> ChatMessage:
-        return ChatMessage.from_user(self.user_id, self.username, self.text)
+        return ChatMessage.from_user(self.user_id, self.username, self.text, at=self.at, break_s=self.break_s)
 
 
 @dataclass(slots=True)

@@ -193,6 +193,7 @@ class RecordConfig(_Section):
 
     dir: Path = Path("records")
     max_s: int = Field(30, ge=1, le=600)           # longest recording, also the default; pauses do not count
+    warn_s: float = Field(3.0, ge=0)               # warning in the chat before the length is reached (0 = none)
     max_wait_s: float = Field(300.0, ge=1)         # a recording ends by itself after this time, pauses included
 
 

@@ -21,7 +21,7 @@ from typing import Literal
 
 import httpx
 
-from copycat.brain.prompt import CONTINUE, USER_MESSAGE
+from copycat.brain.prompt import CONTINUE, USER_MESSAGE, time_passed
 from copycat.brain.text import safe_name
 from copycat.config import AIConfig
 
@@ -38,16 +38,20 @@ class ChatMessage:
     content: str = ""
     user_id: int | None = None
     username: str | None = None
+    at: float | None = None         # user messages: when it was said (time.time)
+    break_s: float | None = None    # user messages: how long nobody had talked to the bot before it
 
     def to_openai(self) -> dict:
         named = self.role == "user" and self.username
         return {"role": self.role,
-                "content": USER_MESSAGE.format(username=self.username, text=self.content) if named else self.content}
+                "content": time_passed(self.break_s) + USER_MESSAGE.format(username=self.username, text=self.content)
+                if named else self.content}
 
     @classmethod
-    def from_user(cls, user_id: int, username: str, content: str) -> ChatMessage:
+    def from_user(cls, user_id: int, username: str, content: str, *, at: float | None = None,
+                  break_s: float | None = None) -> ChatMessage:
         # Nicknames are user-controlled: brackets or line breaks could pass for another speaker or an instruction.
-        return cls("user", content, user_id, safe_name(username) or "unknown")
+        return cls("user", content, user_id, safe_name(username) or "unknown", at, break_s)
 
     @classmethod
     def from_assistant(cls, content: str) -> ChatMessage:

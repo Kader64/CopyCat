@@ -28,6 +28,14 @@ _MIN_S = 0.3             # less than this is a click, not a sample
 _CHAT_CHARS = 1500       # a Discord message holds 2000; the file always has the whole text
 
 
+async def _say(channel: discord.abc.Messageable, text: str) -> None:
+    """A progress message. If Discord refuses it, the recording must not suffer."""
+    try:
+        await channel.send(text, allowed_mentions=_NO_MENTIONS)
+    except discord.HTTPException as e:
+        log.warning("Progress message not sent | error=%r", e.text or str(e.status))
+
+
 @register_handler
 class RecordHandler(CommandHandler):
     """``!record <person> [seconds]`` records, ``!record stop`` ends every recording on this server and saves it.
@@ -48,7 +56,7 @@ class RecordHandler(CommandHandler):
         if target == _STOP:
             if session is None or not session.recorder.finish_all(f"stopped by {ctx.actor.display_name}"):
                 return Outcome.failed("Nothing is being recorded.")
-            return Outcome.ok("Recording stopped, saving it.")
+            return Outcome.ok("Stopping the recording.")
         if session is None:
             return Outcome.failed("I'm not in a voice channel.")
         if target.bot:
@@ -61,36 +69,48 @@ class RecordHandler(CommandHandler):
             return Outcome.failed("The time must be a number of seconds, for example `20`. Put names with spaces in quotes.")
         seconds = min(int(match[1]), cfg.max_s)
 
-        recording = session.recorder.add(target.id, seconds)
+        recording = session.recorder.add(target.id, seconds, cfg.warn_s)
         if recording is None:
             return Outcome.failed(f"**{target.display_name}** is already being recorded.")
         try:
             prefix = bot.settings.discord.command_prefix
-            await ctx.channel.send(f"🔴 Recording **{target.display_name}**, up to {seconds} s of speech. "
+            await ctx.channel.send(f"Recording **{target.display_name}**, up to {seconds} s of speech. "
                                    f"`{prefix}record stop` ends it earlier.", allowed_mentions=_NO_MENTIONS)
-            return await self._record(bot, target, recording, cfg.max_wait_s)
+            return await self._record(bot, ctx.channel, target, recording)
         except discord.HTTPException as e:
             return Outcome.failed(f"Not recorded, I could not announce it here: {e.text or e.status}")
         finally:
             session.recorder.remove(target.id)
 
     @staticmethod
-    async def _record(bot: CopyCat, target: discord.Member, recording: Recording, max_wait_s: float) -> Outcome:
+    async def _record(bot: CopyCat, channel: discord.abc.Messageable, target: discord.Member,
+                      recording: Recording) -> Outcome:
+        cfg = bot.settings.record
         name, started = target.display_name, datetime.now()
-        path = recording_path(bot.settings.record.dir, name, started)
+        path = recording_path(cfg.dir, name, started)
         log.info("Recording started | user=%r", name)
         recording.begin()
-        audio = await recording.wait(max_wait_s)
+
+        async def warn() -> None:
+            await recording.nearly_full.wait()
+            await _say(channel, f"**{name}**, {cfg.warn_s:g} s left, finish your sentence.")
+
+        warning = asyncio.create_task(warn(), name="record-warning")
+        try:
+            audio = await recording.wait(cfg.max_wait_s)
+        finally:
+            warning.cancel()
         length = audio.size / DISCORD_RATE
         log.info("Recording ended | user=%r audio_s=%.1f reason=%r", name, length, recording.end_reason)
         if length < _MIN_S:
             return Outcome.failed(f"Recording of **{name}** failed: I heard nothing ({recording.end_reason}).")
+        await _say(channel, f"Recording of **{name}** finished ({length:.1f} s, {recording.end_reason}). Saving and transcribing...")
         try:
             await asyncio.to_thread(write_wav, path, audio)
         except OSError as e:
             log.error("Saving the recording failed | path=%s error=%r", path, str(e))
-            return Outcome.failed(f"Recording of **{name}** failed: the file could not be saved ({e.strerror}).")
-        done = f"⏹️ Recording of **{name}** finished ({length:.1f} s, {recording.end_reason}), saved as `{path.as_posix()}`."
+            return Outcome.failed(f"The recording of **{name}** could not be saved ({e.strerror}).")
+        done = f"Recording of **{name}** saved as `{path.as_posix()}`."
         try:
             result = await bot.stt.transcribe_any(audio, DISCORD_RATE)
             text = (f"Person: {name} ({target.name}, {target.id})\nDate: {started:%Y-%m-%d %H:%M:%S}\n"

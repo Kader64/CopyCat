@@ -46,6 +46,7 @@ class VoiceRequestPipeline:
         system = build_system_prompt(character, actions_block)
         log.debug("System prompt built | chars=%d\n%s", len(system), system)
         cfg = self.commands.cfg
+        req.break_s = memory.break_before(req.at)
         user_msg = req.message()
         runner = ActionRunner(self.commands, ctx, state)
         runner.start()

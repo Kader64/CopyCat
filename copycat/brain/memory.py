@@ -28,6 +28,11 @@ class ConversationMemory:
     def __len__(self) -> int:
         return len(self._turns)
 
+    def break_before(self, at: float) -> float | None:
+        """Seconds between the last remembered turn and ``at``; None if there is none (or it has no time)."""
+        last = self._turns[-1][0].at if self._turns else None
+        return None if last is None else max(0.0, at - last)
+
     def add_turn(self, user: ChatMessage, assistant: ChatMessage) -> None:
         self._turns.append((user, assistant))
 
@@ -49,7 +54,7 @@ class ConversationMemory:
             for item in json.loads(self.path.read_text(encoding="utf-8")).get("turns", []):
                 u, a = item["user"], item["assistant"]
                 self._turns.append((
-                    ChatMessage.from_user(u["user_id"], u["username"], u["content"]),
+                    ChatMessage.from_user(u["user_id"], u["username"], u["content"], at=u.get("at"), break_s=u.get("break_s")),
                     ChatMessage.from_assistant(a["content"]),
                 ))
         except (OSError, ValueError, KeyError, TypeError) as e:
@@ -57,7 +62,8 @@ class ConversationMemory:
 
     def _save_sync(self) -> None:
         data = {"turns": [
-            {"user": {"user_id": u.user_id, "username": u.username, "content": u.content},
+            {"user": {"user_id": u.user_id, "username": u.username, "content": u.content,
+                      "at": u.at, "break_s": u.break_s},
              "assistant": {"content": a.content}}
             for u, a in self._turns
         ]}
