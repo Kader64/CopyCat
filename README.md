@@ -47,6 +47,7 @@ Text commands, the same for every character. Who may use what is in [`config/com
 | `!clone "name"` (`!copy`) | switch character on every server | owner |
 | `!clone list` | list characters | owner |
 | `!model 2` / `!model qwen` | switch the LLM on every server (`!model list` shows them) | owner |
+| `!record @person [seconds]` (`!sample`) | record a person and transcribe it, `!record stop` ends it, see [Recordings](#recordings) | owner |
 | `!stats` | state of the bot | anyone |
 | `!clear` | wipe the active character's memory **on this server** | owner |
 
@@ -91,6 +92,12 @@ While a character is active, the bot's **status** shows its name (*Listening to 
 3. **replies**: the chat lines for the text commands (`!join`, `!stop`, ...), always written by the LLM from the persona and regenerated when the persona, name, description or language change. Text only: nothing is voiced in advance. To edit them by hand, set `"locked": true` in `data/characters/<id>/replies.json`: a locked file is never regenerated or overwritten (situations you delete fall back to neutral defaults).
 
 Results are cached in `data/characters/<id>/`: the voice part depends only on the sample, transcript and TTS settings, the chat lines only on the persona. Switching characters deletes nothing. `!clone` is instant: the bot shows *cloning...* (busy), stops listening for a moment, then everything (voice, persona, wake words, replies and the status) follows the new character.
+
+## Recordings
+
+`!record @Sam 20` records up to 20 seconds of Sam's speech (default and maximum: `record.max_s`, 30). The bot must be in the same voice channel. Pauses neither end the recording nor count; the parts are joined into one file. It ends when the length is reached, with `!record stop`, when the person or the bot leaves, or after `record.max_wait_s` (300 s). `!stop` only silences the bot.
+
+The result is `records/<person>/<person>_<date>_<time>.wav` (48 kHz mono) and a `.txt` with the transcript in the language that was spoken. The start, the transcript and any error are posted in the chat. Record only people who agreed to it.
 
 ## Memory
 
@@ -139,6 +146,7 @@ The bot only talks HTTP to the `tts` container (`POST /v1/audio/speech`, streame
 ```
 config/        config.yaml  commands.yaml  people.yaml
 characters/    <id>/ character.yaml  persona.md  reference.wav      (only what you write)
+records/       <person>/ .wav + .txt made with !record
 data/          memory/<server>/<id>.json  state.json  owned_channels.json  characters/<id>/ (cache)  tts_profiles/<id>/
 copycat/
   bot.py main.py config.py   wiring, entry point, settings
@@ -146,7 +154,7 @@ copycat/
   characters/                models, loading pipeline (builder), active character (manager)
   brain/                     llm, prompt, memory, replier, tags (inline action tags), reply_state
   commands/                  specs, registry, executor, handlers, runner, text commands, actions prompt
-  voice/                     session, pipeline, receiver, playback (with cue points), manager, dave
+  voice/                     session, pipeline, receiver, playback (with cue points), recorder, manager, dave
   speech/                    vad, stt, tts, wake word, audio helpers
 tts/           TTS server images
 ```

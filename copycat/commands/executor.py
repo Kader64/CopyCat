@@ -99,7 +99,9 @@ class CommandExecutor:
                 if arg.required:
                     return Outcome.failed(f"Missing argument: {arg.name}.")
                 continue
-            if arg.kind == "text":
+            if value.lower() in arg.keywords:
+                args[arg.name] = value.lower()
+            elif arg.kind == "text":
                 args[arg.name] = value
             elif arg.kind == "member":
                 found = self.resolver.resolve(value, ctx, arg.scope)
@@ -152,7 +154,7 @@ class CommandExecutor:
 
     @staticmethod
     def _targets(cmd: RegisteredCommand, args: dict[str, Any]) -> list[discord.Member]:
-        return [args[a.name] for a in cmd.handler.arguments if a.kind == "member" and a.name in args]
+        return [args[a.name] for a in cmd.handler.arguments if a.kind == "member" and a.name in args and args[a.name] not in a.keywords]
 
     @staticmethod
     def _permission_channel(cmd: RegisteredCommand, ctx: CommandContext, args: dict[str, Any]):

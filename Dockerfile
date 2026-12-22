@@ -23,7 +23,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     && pip install -r /tmp/requirements.txt
 
 RUN useradd --create-home --uid 1000 copycat \
-    && mkdir -p /models /app/data \
+    && mkdir -p /models /app/data /app/records \
     && chown -R copycat:copycat /models /app
 USER copycat
 

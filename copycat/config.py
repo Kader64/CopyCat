@@ -1,7 +1,7 @@
 """Settings. Precedence: environment variables > .env > config/config.yaml > defaults.
 
 Each section has its own env prefix: DISCORD_*, LIMITS_*, CHARACTERS_*, COMMANDS_*, AUDIO_*, WAKE_*,
-STT_*, TTS_*, AI_*, LOG_*, PATHS_*.
+STT_*, TTS_*, AI_*, RECORD_*, LOG_*, PATHS_*.
 """
 
 from __future__ import annotations
@@ -186,6 +186,16 @@ class AIConfig(_Section):
         return models
 
 
+class RecordConfig(_Section):
+    """``!record``: voice samples of people."""
+
+    model_config = SettingsConfigDict(env_prefix="RECORD_")
+
+    dir: Path = Path("records")
+    max_s: int = Field(30, ge=1, le=600)           # longest recording, also the default; pauses do not count
+    max_wait_s: float = Field(300.0, ge=1)         # a recording ends by itself after this time, pauses included
+
+
 class LoggingConfig(_Section):
     model_config = SettingsConfigDict(env_prefix="LOG_")
 
@@ -214,6 +224,7 @@ _SECTIONS: dict[str, type[_Section]] = {
     "stt": STTConfig,
     "tts": TTSConfig,
     "ai": AIConfig,
+    "record": RecordConfig,
     "logging": LoggingConfig,
     "paths": PathsConfig,
 }
@@ -229,6 +240,7 @@ class Settings(BaseModel):
     stt: STTConfig
     tts: TTSConfig
     ai: AIConfig
+    record: RecordConfig
     logging: LoggingConfig
     paths: PathsConfig
 

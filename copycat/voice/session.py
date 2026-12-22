@@ -26,6 +26,7 @@ from copycat.speech.vad import Utterance
 from copycat.speech.wake import WakeWordMatcher
 from copycat.voice.playback import AudioPlayback, SpeechStream
 from copycat.voice.receiver import PcmSink, VoiceReceiver
+from copycat.voice.recorder import VoiceRecorder
 
 if TYPE_CHECKING:
     from copycat.bot import CopyCat
@@ -47,6 +48,7 @@ class GuildVoiceSession:
         self.receiver = VoiceReceiver(
             bot.vad, s.audio, get_end_silence_ms=self._end_silence_ms, on_utterance=self._on_utterance
         )
+        self.recorder = VoiceRecorder()   # !record
         self._ack = audio.ack_sound(s.wake.ack_volume)
         self._error = audio.error_sound()
         self._utterances: asyncio.Queue[Utterance] = asyncio.Queue(maxsize=8)
@@ -63,13 +65,15 @@ class GuildVoiceSession:
     async def start(self) -> None:
         self.receiver.start()
         self._task = asyncio.create_task(self._run(), name="voice-session")
-        self.vc.listen(PcmSink(asyncio.get_running_loop(), self.receiver.on_pcm, self.receiver.is_active))
+        self.vc.listen(PcmSink(asyncio.get_running_loop(), self.receiver.on_pcm, self.receiver.is_active,
+                               self.recorder))
         log.info("Voice session started | guild=%r", self.guild.name)
 
     async def stop(self) -> None:
         if self._stopped:
             return
         self._stopped = True
+        self.recorder.finish_all("I left the voice channel")
         task, self._task = self._task, None
         if task and not task.done():
             task.cancel()

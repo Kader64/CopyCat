@@ -29,12 +29,13 @@ class Arg:
     description: str
     scope: Scope = "guild"   # members only, see MemberResolver.pool
     required: bool = True
+    keywords: tuple[str, ...] = ()   # lowercase words passed on as they are instead of being looked up
 
 
 @dataclass(frozen=True, slots=True)
 class HandlerCall:
     ctx: CommandContext
-    args: dict[str, Any]  # member args are discord.Member, text args are str; optional ones may be absent
+    args: dict[str, Any]  # member args are discord.Member (or a keyword), text args are str; optional ones may be absent
 
 
 def say(call: HandlerCall, key: str, **fmt: object) -> str:
@@ -86,4 +87,4 @@ def register_handler(cls: type[CommandHandler]) -> type[CommandHandler]:
 
 
 # Importing the modules registers their handlers.
-from copycat.commands.handlers import bot_control, channels, flow, members  # noqa: E402,F401
+from copycat.commands.handlers import bot_control, channels, flow, members, recording  # noqa: E402,F401

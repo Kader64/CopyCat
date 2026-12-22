@@ -1,4 +1,5 @@
-"""Speech-to-text: faster-whisper with language gating (only the active character's language is accepted)."""
+"""Speech-to-text: faster-whisper with language gating (only the active character's language is accepted;
+``transcribe_any`` takes every language, for ``!record``)."""
 
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+import soxr
 
 from copycat.config import STTConfig
 
@@ -95,6 +97,23 @@ class FasterWhisperSTT:
             log.debug("STT dropped | reason=%s language=%s probability=%.2f", result.dropped, result.language, result.probability)
         else:
             log.info("STT done | latency_ms=%.0f text=%r", result.latency_ms, result.text[:120])
+        return result
+
+    def _transcribe_any(self, audio: np.ndarray, sample_rate: int) -> STTResult:
+        t0 = time.monotonic()
+        samples = soxr.resample(audio, sample_rate, 16000).astype(np.float32) / 32768.0
+        segments, info = self._model.transcribe(
+            samples, language=None, multilingual=True, beam_size=self.cfg.beam_size,
+            condition_on_previous_text=False, vad_filter=True,
+        )
+        text = " ".join(seg.text.strip() for seg in segments).strip()
+        return STTResult(text, info.language, info.language_probability, (time.monotonic() - t0) * 1000)
+
+    async def transcribe_any(self, audio: np.ndarray, sample_rate: int) -> STTResult:
+        """A recording (mono int16) in whatever language it is; nothing is dropped. Shares the queue of ``transcribe``."""
+        result = await asyncio.get_running_loop().run_in_executor(self._pool, self._transcribe_any, audio, sample_rate)
+        log.info("Recording transcribed | latency_ms=%.0f language=%s probability=%.2f chars=%d",
+                 result.latency_ms, result.language, result.probability, len(result.text))
         return result
 
     def close(self) -> None:

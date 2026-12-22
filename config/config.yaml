@@ -90,6 +90,11 @@ ai:
   retry_backoff_base_s: 0.5
   conversation_turns: 15
 
+record:                            # !record: voice samples of people
+  dir: records                     # <dir>/<person>/<person>_<date>_<time>.wav + .txt
+  max_s: 30                        # longest recording in seconds, also the default; pauses do not count (max 600)
+  max_wait_s: 300                  # a recording ends by itself after this time, pauses included
+
 logging:
   level: INFO
 

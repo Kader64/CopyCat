@@ -18,3 +18,7 @@ data/tts_profiles/*
 # characters: ignore everything except copycat (including its audio files)
 characters/*
 !characters/copycat/
+
+# voice samples of people (!record)
+records/*
+!records/.gitkeep

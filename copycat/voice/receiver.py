@@ -13,6 +13,7 @@ from discord.ext import voice_recv
 
 from copycat.config import AudioConfig
 from copycat.speech.vad import SileroVAD, Utterance, UtteranceSegmenter
+from copycat.voice.recorder import VoiceRecorder
 
 log = logging.getLogger(__name__)
 
@@ -23,28 +24,38 @@ IDLE_EVICT_S = 300.0
 class PcmSink(voice_recv.AudioSink):
     """Receives decoded 48 kHz stereo PCM on voice-recv's router thread; downmixes and resamples to 16 kHz.
 
-    While ``is_active()`` is false (the bot is answering) incoming audio is discarded immediately."""
+    While ``is_active()`` is false (the bot is answering) incoming audio is discarded immediately, except for
+    people who are being recorded (``!record``)."""
 
     def __init__(
         self,
         loop: asyncio.AbstractEventLoop,
         on_pcm: Callable[[int, str, np.ndarray], None],
         is_active: Callable[[], bool],
+        recorder: VoiceRecorder,
     ):
         super().__init__()
         self._loop, self._on_pcm, self._is_active = loop, on_pcm, is_active
+        self._recorder = recorder
         self._resamplers: dict[int, soxr.ResampleStream] = {}
 
     def wants_opus(self) -> bool:
         return False
 
     def write(self, user, data) -> None:
-        if not self._is_active() or user is None or getattr(user, "bot", False) or not data.pcm:
+        if user is None or getattr(user, "bot", False) or not data.pcm:
+            return
+        recording, active = self._recorder.get(user.id), self._is_active()
+        if recording is None and not active:
             return
         stereo = np.frombuffer(data.pcm, dtype=np.int16)
         if stereo.size < 2:
             return
         mono = stereo.reshape(-1, 2).mean(axis=1).astype(np.int16)
+        if recording is not None:
+            recording.feed(mono)
+        if not active:
+            return
         rs = self._resamplers.get(user.id)
         if rs is None:
             rs = self._resamplers[user.id] = soxr.ResampleStream(48000, 16000, 1, dtype="int16")
@@ -62,6 +73,8 @@ class PcmSink(voice_recv.AudioSink):
     @voice_recv.AudioSink.listener()
     def on_voice_member_disconnect(self, member, ssrc) -> None:
         self._resamplers.pop(member.id, None)
+        if (recording := self._recorder.get(member.id)) is not None:
+            recording.finish("left the voice channel")
 
 
 class VoiceReceiver:

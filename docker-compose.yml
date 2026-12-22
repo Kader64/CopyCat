@@ -32,11 +32,13 @@ services:
     depends_on: [tts]
     environment:
       HF_TOKEN: ${HF_TOKEN:-}
+      TZ: ${TZ:-Europe/Warsaw}     # times in the log and in the names of recordings
     volumes:
       - ./copycat:/app/copycat     # code: edit, then `docker compose restart copycat`
       - ./config:/app/config:ro    # config.yaml, commands.yaml, people.yaml
       - ./characters:/app/characters:ro   # one folder per character: only files you write
       - ./data:/app/data           # everything the bot writes: memory, state, character cache, TTS profiles
+      - ./records:/app/records     # voice samples made with !record
       - models:/models
     deploy:
       resources:

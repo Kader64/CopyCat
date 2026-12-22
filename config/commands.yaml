@@ -36,6 +36,11 @@ commands:
     handler: bot_model
     owner_only: true
     description: "Switch the LLM: !model <number or part of the name>. `!model list` shows them."
+  record:
+    handler: record_voice
+    aliases: [sample]
+    owner_only: true
+    description: "Record a person in my voice channel and transcribe it: !record @person [seconds]. `!record stop` ends it earlier."
   stats:
     handler: bot_stats
     aliases: [status]
